@@ -70,13 +70,13 @@ export class CommandService {
     if (cmd.type === 'RUN_SCRIPT') return this.executeRunScript(cmd);
 
     const previous = this.snapshotRuntimeState();
-    this.applyCommand(cmd);
 
-    // A plain write can unlock or finish a quest, and the `on completed` block that runs
+    // A plain write can fire `on change` handlers and unlock or finish a quest, and the blocks that run
     // may roll dice, so this command is no longer deterministic: it takes a `post` snapshot
     // like the others, and redo restores that instead of re-applying it.
     const model = this.worldStateService.getModel();
     if (!model) {
+      this.applyCommand(cmd);
       this.worldStateService.persistOverlay();
       this.history.push({ command: cmd, previous });
       this.future.splice(0);
@@ -85,8 +85,8 @@ export class CommandService {
 
     const state = this.worldStateService.getWorldState();
     state.runtimeVariables ??= {};
-    //Create new eval context to process any quest status changes that may have been triggered by the command
     const ctx = this.newEvalContext(model, state.runtimeVariables);
+    this.applyCommand(cmd, ctx);
     this.interpreterService.recheckQuestStatuses(ctx);
     this.worldStateService.addFiredReminders(ctx.firedReminders!);
     this.flushPendingWrites(ctx);
@@ -181,9 +181,9 @@ export class CommandService {
 
     // Pass runtimeVariables directly so in-place mutations from VariableAssignment
     // and VariableDeclaration statements inside the event body persist.
-    // The event itself counts as already running, so a self-`trigger` is guarded too.
-    const ctx = this.newEvalContext(model, state.runtimeVariables, { triggeredEvents: new Set([cmd.eventName]) });
-    this.interpreterService.triggerEventByName(model, cmd.eventName, ctx);
+    // fireEvent marks the event as running, so a self-`trigger` is guarded too.
+    const ctx = this.newEvalContext(model, state.runtimeVariables);
+    this.interpreterService.fireEvent(ctx, cmd.eventName);
     this.interpreterService.recheckQuestStatuses(ctx);
     this.worldStateService.addFiredReminders(ctx.firedReminders!);
     this.flushPendingWrites(ctx);
@@ -322,9 +322,9 @@ export class CommandService {
     return nonEmpty(events)?.map(e => e.kind === 'write' ? { ...e, path: encodeStatePath(e.path) } : e);
   }
 
-  private applyCommand(cmd: Command): void {
+  private applyCommand(cmd: Command, ctx?: EvalContext): void {
     switch (cmd.type) {
-      case 'ASSIGN_VARIABLE': this.applyAssignVariable(cmd); break;
+      case 'ASSIGN_VARIABLE': this.applyAssignVariable(cmd, ctx); break;
       case 'ASSIGN_RUNTIME_VARIABLE': this.applyAssignRuntimeVariable(cmd); break;
       case 'ACK_REMINDER': this.applyAckReminder(cmd); break;
     }
@@ -346,7 +346,7 @@ export class CommandService {
    *  If the leaf variable itself doesn't exist yet, that's not an error as long as its parent container does.
    *  ASSIGN_VARIABLE creates it in that case using WorldStateService.setOverlayEntry()
    **/
-  private applyAssignVariable(cmd: AssignVariableCommand): void {
+  private applyAssignVariable(cmd: AssignVariableCommand, ctx?: EvalContext): void {
     const model = this.worldStateService.getModel();
     if (!model) throw new Error('No model loaded');
 
@@ -367,7 +367,9 @@ export class CommandService {
     }
 
     assertValidStatusWrite(path, cmd.newValue);
-    this.worldStateService.setOverlayEntry(path, cmd.newValue);
+    // Through the interpreter so `on change` handlers fire; the caller flushes the queued writes.
+    if (ctx) this.interpreterService.pushWrite(ctx, path, cmd.newValue);
+    else this.worldStateService.setOverlayEntry(path, cmd.newValue);
   }
 
   private getRuntimeVariables(): Record<string, unknown> {

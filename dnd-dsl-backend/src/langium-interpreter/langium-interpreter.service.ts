@@ -882,18 +882,7 @@ export class LangiumInterpreterService {
             }
             case 'EventTrigger': {
                 const name = code.target.val.ref?.name;
-                if (!name || !ctx.model) break;
-                const seen = (ctx.triggeredEvents ??= new Set());
-                // re-entrancy guard
-                if (seen.has(name)) break;
-                seen.add(name);
-                ctx.events?.push({ kind: 'trigger', eventName: name, depth: this.cascadeDepth(ctx) });
-                try {
-                    this.triggerEventByName(ctx.model, name, ctx);
-                    this.dispatchTriggerHandlers(ctx, name);
-                } finally {
-                    seen.delete(name);
-                }
+                if (name) this.fireEvent(ctx, name);
                 break;
             }
             case 'QuestStatements': {
@@ -957,6 +946,22 @@ export class LangiumInterpreterService {
             }
         }
         return undefined;
+    }
+
+    /** Runs an event's body and then its `on trigger` handlers; shared by the `trigger` statement and the UI's TRIGGER_EVENT. */
+    fireEvent(ctx: EvalContext, name: string): void {
+        if (!ctx.model) return;
+        const seen = (ctx.triggeredEvents ??= new Set());
+        // re-entrancy guard
+        if (seen.has(name)) return;
+        seen.add(name);
+        ctx.events?.push({ kind: 'trigger', eventName: name, depth: this.cascadeDepth(ctx) });
+        try {
+            this.triggerEventByName(ctx.model, name, ctx);
+            this.dispatchTriggerHandlers(ctx, name);
+        } finally {
+            seen.delete(name);
+        }
     }
 
     private dispatchTriggerHandlers(ctx: EvalContext, eventName: string): void {
@@ -1286,7 +1291,7 @@ export class LangiumInterpreterService {
      *  and logs it in `ctx.events` at the position it actually ran, so print output
      *  and writes can be rendered interleaved instead of grouped by kind. 
      **/
-    private pushWrite(ctx: EvalContext, path: StatePath, value: unknown): void {
+    pushWrite(ctx: EvalContext, path: StatePath, value: unknown): void {
         assertValidStatusWrite(path, value);
         const before = this.readPath(ctx, path);
         (ctx.pendingOverlayWrites ??= []).push({ path, value });
