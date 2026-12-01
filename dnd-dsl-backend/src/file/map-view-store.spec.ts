@@ -2,7 +2,8 @@ import { BadRequestException } from '@nestjs/common';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { isSafeSegment, readMapView, writeMapView } from './map-view-store';
+import { isSafeSegment } from '../common/safe-segment';
+import { readMapView, writeMapView } from './map-view-store';
 
 describe('map view store', () => {
     let dir: string;

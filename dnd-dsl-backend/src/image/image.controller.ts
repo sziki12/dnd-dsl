@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   Controller,
   Get,
   Header,
@@ -13,8 +12,7 @@ import {
 } from '@nestjs/common';
 import { createReadStream } from 'fs';
 import type { IncomingMessage } from 'http';
-import { join } from 'path';
-import { isSafeSegment } from '../common/safe-segment.js';
+import { adventureDir } from '../adventure/adventure-store.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { MAX_IMAGE_BYTES, contentTypeFor, isImageUploadType, readBody, resolveMapImage, saveMapImage } from './map-image-store.js';
 
@@ -26,8 +24,7 @@ export class ImageController {
       ) {}
 
     private adventurePath(adventure: string): string {
-      if (!isSafeSegment(adventure)) throw new BadRequestException('Invalid adventure.')
-      return join(this.settingsService.requireSourceFolder(), adventure)
+      return adventureDir(this.settingsService.requireSourceFolder(), adventure)
     }
 
     // no-cache: a replaced image keeps its URL, so it has to be re-checked every time.

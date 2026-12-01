@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { SettingsService } from '../settings/settings.service.js';
-import { addWorldFile, readAdventureFiles, worldFilePath, worldFiles, type WorldFiles } from '../adventure/adventure-store.js';
+import { addWorldFile, readAdventureFiles, sidecarPath, worldFilePath, worldFiles, type WorldFiles } from '../adventure/adventure-store.js';
 
 @Injectable()
 export class FileService {
@@ -34,16 +34,16 @@ export class FileService {
 
     getLayoutFilePath(adventure: string, world: string): string
     {
-        return `${this.settingsService.requireSourceFolder()}/${adventure}/${world}.layout.json`
+        return sidecarPath(this.settingsService.requireSourceFolder(), { adventure, world }, 'layout')
     }
 
     getViewFilePath(adventure: string, world: string): string
     {
-        return `${this.settingsService.requireSourceFolder()}/${adventure}/${world}.mapview.json`
+        return sidecarPath(this.settingsService.requireSourceFolder(), { adventure, world }, 'mapview')
     }
 
     getStateFilePath(adventure: string, world: string): string
     {
-        return `${this.settingsService.requireSourceFolder()}/${adventure}/${world}.state.json`
+        return sidecarPath(this.settingsService.requireSourceFolder(), { adventure, world }, 'state')
     }
 }

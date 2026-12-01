@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Get, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
 import fs from "fs"
 import { basename } from "path"
 import { type FileDto } from "./dto/save-file.dto.js"
@@ -6,8 +6,9 @@ import { FileService } from './file.service.js';
 import { WorldStateService } from '../world-state/world-state.service.js';
 import { StateSyncGateway } from '../state-sync/state-sync.gateway.js';
 import { EMPTY_STATE_OVERLAY, type StateOverlayFile } from '../world-state/state-overlay.types.js';
-import { isSafeSegment, readMapView, writeMapView, type MapViewEntry } from './map-view-store.js';
+import { readMapView, writeMapView, type MapViewEntry } from './map-view-store.js';
 import { readLayout, writeLayout, type Layout } from './layout-store.js';
+import { LoopbackGuard } from '../common/loopback.guard.js';
 
 @Controller('file')
 export class FileController {
@@ -80,7 +81,7 @@ export class FileController {
         @Query('location') location: string,
         @Body() settings: MapViewEntry,
     ): { success: boolean } {
-        writeMapView(this.viewFilePath(adventure, world), location, settings);
+        writeMapView(this.fileService.getViewFilePath(adventure, world), location, settings);
         return { success: true };
     }
 
@@ -90,12 +91,7 @@ export class FileController {
         @Query('world') world: string,
         @Query('location') location: string,
     ): MapViewEntry {
-        return readMapView(this.viewFilePath(adventure, world), location);
-    }
-
-    private viewFilePath(adventure: string, world: string): string {
-        if (!isSafeSegment(adventure) || !isSafeSegment(world)) throw new BadRequestException('Invalid adventure or world.');
-        return this.fileService.getViewFilePath(adventure, world);
+        return readMapView(this.fileService.getViewFilePath(adventure, world), location);
     }
 
     @Get('state/load')
