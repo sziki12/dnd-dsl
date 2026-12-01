@@ -6,6 +6,7 @@ import path from 'path';
 import request from 'supertest';
 import { SettingsService } from '../settings/settings.service';
 import { ImageController } from './image.controller';
+import { ImageService } from './image.service';
 import { isImageUploadType } from './map-image-store';
 
 // Real HTTP through Nest and Express, with the same body parsers as production, over a temporary folder.
@@ -24,7 +25,7 @@ describe('ImageController over HTTP', () => {
         fs.mkdirSync(adventure);
         const module = await Test.createTestingModule({
             controllers: [ImageController],
-            providers: [{ provide: SettingsService, useValue: { requireSourceFolder: () => root } }],
+            providers: [ImageService, { provide: SettingsService, useValue: { requireSourceFolder: () => root } }],
         }).compile();
         app = module.createNestApplication();
         await app.init();

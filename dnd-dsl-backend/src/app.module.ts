@@ -7,6 +7,7 @@ import { LangiumConnectionGateway } from './langium-connection/langium-connectio
 import { FileController } from './file/file.controller.js';
 import { SettingsService } from './settings/settings.service.js';
 import { ImageController } from './image/image.controller.js';
+import { ImageService } from './image/image.service.js';
 import { FileService } from './file/file.service.js';
 import { WorldStateService } from './world-state/world-state.service.js';
 import { CommandController } from './command/command.controller.js';
@@ -22,6 +23,7 @@ import { WorldRegistry } from './adventure/world-registry.service.js';
   providers: [
     { provide: APP_FILTER, useClass: ParseErrorFilter },
     LangiumInterpreterService,
+    ImageService,
     LangiumConnectionGateway,
     SettingsService,
     FileService,
