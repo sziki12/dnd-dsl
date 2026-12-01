@@ -1,33 +1,20 @@
 import { Controller, Get, Post, Query, BadRequestException } from '@nestjs/common';
-import { FileService } from './file/file.service.js';
-import { WorldStateService } from './world-state/world-state.service.js';
-import { CommandService } from './command/command.service.js';
 import { DndDslParseError } from '@dnd-cli/main.js';
-import { AdventureService } from './adventure/adventure.service.js';
-import { AdventureError } from './adventure/adventure-store.js';
-import { WorldRegistry } from './adventure/world-registry.service.js';
+import { WorldStateService } from '../world-state/world-state.service.js';
+import { AdventureService } from '../adventure/adventure.service.js';
+import { AdventureError } from '../adventure/adventure-store.js';
 
 @Controller()
-export class AppController {
+export class WorldController {
   constructor(
-    private readonly fileService: FileService,
     private readonly worldStateService: WorldStateService,
-    private readonly commandService: CommandService,
     private readonly adventureService: AdventureService,
-    private readonly worldRegistry: WorldRegistry,
   ) {}
 
   @Post('/parse')
   async parseLanguage(@Query('adventure') adventure: string, @Query('world') world: string) {
     try {
-      await this.worldStateService.loadFromFiles(
-        this.fileService.getWorldFiles(adventure, world).files,
-        world,
-        this.fileService.getStateFilePath(adventure, world),
-        this.worldRegistry.preparer(adventure, world),
-      )
-      this.adventureService.markLoaded(adventure, world)
-      this.commandService.notifyWorldReloaded()
+      await this.adventureService.reload(adventure, world)
       return 'Model generated successfully'
     } catch (e) {
       if (e instanceof DndDslParseError) {
@@ -41,17 +28,17 @@ export class AppController {
   }
 
   @Get('/world')
-  async getWorldState() {
+  getWorldState() {
     return this.worldStateService.getWorldState()
   }
 
   @Get('/world/source')
-  async getWorldSource() {
+  getWorldSource() {
     return this.worldStateService.getWorldSource()
   }
 
   @Get('/world/render')
-  async getRenderedWorld() {
+  getRenderedWorld() {
     return this.worldStateService.getRenderedWorld().text
   }
 

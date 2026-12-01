@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { AppController } from './app.controller.js';
+import { WorldController } from './world/world.controller.js';
 import { LangiumInterpreterService } from './langium-interpreter/langium-interpreter.service.js';
 import { LangiumConnectionGateway } from './langium-connection/langium-connection.service.js';
 import { FileController } from './file/file.controller.js';
@@ -16,7 +16,7 @@ import { WorldRegistry } from './adventure/world-registry.service.js';
 
 @Module({
   imports: [],
-  controllers: [AppController, FileController, ImageController, CommandController, AdventureController],
+  controllers: [WorldController, FileController, ImageController, CommandController, AdventureController],
   providers: [
     LangiumInterpreterService,
     LangiumConnectionGateway,

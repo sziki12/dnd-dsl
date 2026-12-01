@@ -1,21 +1,20 @@
-import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Post, Query } from '@nestjs/common';
 import fs from "fs"
 import { basename } from "path"
 import { type FileDto } from "./dto/save-file.dto.js"
 import { FileService } from './file.service.js';
-import { WorldStateService } from '../world-state/world-state.service.js';
+import { AdventureService } from '../adventure/adventure.service.js';
 import { StateSyncGateway } from '../state-sync/state-sync.gateway.js';
 import { EMPTY_STATE_OVERLAY, type StateOverlayFile } from '../world-state/state-overlay.types.js';
 import { readMapView, writeMapView, type MapViewEntry } from './map-view-store.js';
 import { readLayout, writeLayout, type Layout } from './layout-store.js';
-import { LoopbackGuard } from '../common/loopback.guard.js';
 
 @Controller('file')
 export class FileController {
 
     constructor(
         private readonly fileService: FileService,
-        private readonly worldStateService: WorldStateService,
+        private readonly adventureService: AdventureService,
         private readonly stateSyncGateway: StateSyncGateway,
       ) {}
 
@@ -103,9 +102,7 @@ export class FileController {
 
     @Post('state/reset')
     resetState(@Query('adventure') adventure: string, @Query('world') world: string): { success: boolean } {
-        const statePath = this.fileService.getStateFilePath(adventure, world);
-        if (fs.existsSync(statePath)) fs.unlinkSync(statePath);
-        this.worldStateService.resetOverlay();
+        this.adventureService.resetState(adventure, world);
         return { success: true };
     }
 }

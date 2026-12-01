@@ -68,7 +68,7 @@ export class AdventureService implements OnApplicationBootstrap {
         };
     }
 
-    markLoaded(adventure: string, world: string): void {
+    private markLoaded(adventure: string, world: string): void {
         this.adventure = adventure;
         this.world = world;
         this.loaded = true;
@@ -125,12 +125,31 @@ export class AdventureService implements OnApplicationBootstrap {
     async open(adventure: string, world?: string): Promise<void> {
         assertName('adventure', adventure);
         world ??= this.defaultWorld(adventure);
-        assertName('world', world);
+        await this.load(adventure, world);
+        this.commandService.resetHistory();
+        this.stateSyncGateway.broadcastActiveWorld(adventure, world);
+        this.commandService.notifyWorldReloaded();
+    }
+
+    /** Parses the world again after its files were edited: the same world stays active and undo history is kept. */
+    async reload(adventure: string, world: string): Promise<void> {
+        await this.load(adventure, world);
+        this.commandService.notifyWorldReloaded();
+    }
+
+    private async load(adventure: string, world: string): Promise<void> {
         const { files } = this.fileService.getWorldFiles(adventure, world);
         await this.worldStateService.loadFromFiles(files, world, this.fileService.getStateFilePath(adventure, world), this.worldRegistry.preparer(adventure, world));
         this.markLoaded(adventure, world);
+    }
+
+    /** Deletes the world's saved state; when it is the open world, its state goes back to the declared defaults. */
+    resetState(adventure: string, world: string): void {
+        const file = this.fileService.getStateFilePath(adventure, world);
+        if (fs.existsSync(file)) fs.unlinkSync(file);
+        if (!this.loaded || adventure !== this.adventure || world !== this.world) return;
+        this.worldStateService.resetOverlay();
         this.commandService.resetHistory();
-        this.stateSyncGateway.broadcastActiveWorld(adventure, world);
         this.commandService.notifyWorldReloaded();
     }
 
