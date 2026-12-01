@@ -55,8 +55,17 @@ export class CommandService {
     private readonly stateSyncGateway: StateSyncGateway,
   ) {}
 
+  private queue: Promise<unknown> = Promise.resolve();
+
+  /** Commands run one at a time: a script awaits mid-command, and another command must not slip into that gap. */
+  execute(cmd: Command): Promise<CommandResponse> {
+    const run = this.queue.then(() => this.runCommand(cmd));
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
   /** A command that throws leaves the world as it was: nothing half-applied, no history step. */
-  async execute(cmd: Command): Promise<CommandResponse> {
+  private async runCommand(cmd: Command): Promise<CommandResponse> {
     const previous = this.snapshotRuntimeState();
     let response: CommandResponse;
     try {
