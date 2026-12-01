@@ -33,9 +33,9 @@ export class WorldController {
   @Get('/world/agenda')
   getAgenda() {
     return {
-      now: this.worldStateService.getClock(),
-      upcoming: this.worldStateService.getReminders(),
-      fired: this.worldStateService.getFiredReminders(),
+      now: this.worldStateService.clock.now,
+      upcoming: this.worldStateService.clock.reminders,
+      fired: this.worldStateService.clock.fired,
     }
   }
 }

@@ -1,22 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { URI } from 'langium';
-import { NodeFileSystem } from 'langium/node';
-import {
-  type CodeBlock,
-  createDndDslServices,
-  isChangeOccurrence,
-  isOnBlock,
-  isVariableDeclaration,
-  Model,
-  OnBlock,
-} from '@dnd-language/index.js';
-import { AstUtils } from 'langium';
+import { type CodeBlock, isVariableDeclaration, Model } from '@dnd-language/index.js';
 import { parseModel, parseWorld, stringifyNode } from '@dnd-cli/main.js';
-import { registerBuiltinDocument } from '@dnd-language/builtin-documents.js';
 import {
-  decodeStatePath,
   encodeStatePath,
-  resolveVariableContainer,
   statePathToNode,
   type StatePath,
 } from '@dnd-language/evaluation/dnd-dsl-state-path.js';
@@ -24,9 +10,11 @@ import { canonicalOverlayEntries, canonicalReminder } from '@dnd-language/evalua
 import { evaluateSerializedExpression } from '@dnd-language/evaluation/dnd-dsl-value-evaluator.js';
 import { applyOverlayToServed, spliceOverlayValue as spliceOverlayInto } from '@dnd-language/evaluation/dnd-dsl-overlay.js';
 import { foreignWorldNames, type ForeignWorlds } from '@dnd-language/evaluation/dnd-dsl-foreign.js';
-import type { FiredReminder, ScheduledReminder } from '@dnd-language/evaluation/dnd-dsl-reminders.js';
 import { LangiumInterpreterService } from '../langium-interpreter/langium-interpreter.service.js';
 import { predefinedFunctionsAsMap } from '../predefined/predefined-functions.js';
+import { buildHandlerIndex, emptyHandlerIndex, type HandlerIndex } from './handler-index.js';
+import { ReminderClock } from './reminder-clock.js';
+import { parseScript, type ScriptParseError } from './script-parser.js';
 import { type StateOverlayFile } from './state-overlay.types.js';
 import * as fs from 'fs';
 import { renderSourceWithState, StateSourceView } from '@dnd-language/evaluation/dnd-dsl-state-source.js';
@@ -38,14 +26,6 @@ export type PredefinedFunctionSummary = {
   /** A statement-position call also stores its result into its first argument. */
   writesBack?: boolean;
   code: (...args: any[]) => any;
-};
-
-/** One parse/link problem in a script, with a line number relative to the DM's text. */
-export type ScriptParseError = { message: string; line: number };
-
-export type HandlerIndex = {
-  changeHandlers: Map<string, OnBlock[]>;
-  triggerHandlers: Map<string, OnBlock[]>;
 };
 
 @Injectable()
@@ -69,13 +49,9 @@ export class WorldStateService {
   private _foreign = new Map<string, ReturnType<ForeignWorlds['read']>>();
   private _foreignSource: ((worlds: string[]) => Promise<ForeignWorlds>) | undefined = undefined;
 
-  
-  
-  private _clock: number = 0;
-  private _reminders: ScheduledReminder[] = [];
-  private _firedReminders: FiredReminder[] = [];
-  private _changeHandlers: Map<string, OnBlock[]> = new Map();
-  private _triggerHandlers: Map<string, OnBlock[]> = new Map();
+  /** The game clock and its reminders. */
+  readonly clock = new ReminderClock();
+  private _handlers: HandlerIndex = emptyHandlerIndex();
 
   constructor(private readonly interpreterService: LangiumInterpreterService) {}
 
@@ -131,7 +107,7 @@ export class WorldStateService {
       ? (JSON.parse(fs.readFileSync(statePath, 'utf-8')) as StateOverlayFile)
       : undefined;
     this.applyOverlayFile(overlayFile);
-    this.buildHandlerIndex();
+    this._handlers = buildHandlerIndex(model, chain => this.interpreterService.resolveStaticRefChainToStatePath(chain));
     return this._worldState;
   }
 
@@ -141,11 +117,8 @@ export class WorldStateService {
     this._worldSource = '';
     this._statePath = undefined;
     this._overlay = {};
-    this._clock = 0;
-    this._reminders = [];
-    this._firedReminders = [];
-    this._changeHandlers = new Map();
-    this._triggerHandlers = new Map();
+    this.clock.reset();
+    this._handlers = emptyHandlerIndex();
     this._foreign = new Map();
     this._foreignSource = undefined;
     this.rebuildWorldState();
@@ -155,9 +128,9 @@ export class WorldStateService {
   applyOverlayFile(overlayFile: StateOverlayFile | undefined): void {
     // State saved before sublocations were addressed through their parents carries the old, name-only form.
     this._overlay = canonicalOverlayEntries(this._model!, overlayFile?.entries ?? {});
-    this._clock = overlayFile?.clock ?? 0;
-    this._reminders = (overlayFile?.reminders ?? []).map(reminder => canonicalReminder(this._model!, reminder));
-    this._firedReminders = (overlayFile?.firedReminders ?? []).map(reminder => canonicalReminder(this._model!, reminder));
+    this.clock.now = overlayFile?.clock ?? 0;
+    this.clock.reminders = (overlayFile?.reminders ?? []).map(reminder => canonicalReminder(this._model!, reminder));
+    this.clock.fired = (overlayFile?.firedReminders ?? []).map(reminder => canonicalReminder(this._model!, reminder));
     this.rebuildWorldState();
   }
 
@@ -166,60 +139,18 @@ export class WorldStateService {
     return {
       version: 1,
       entries: this._overlay,
-      clock: this._clock,
-      reminders: this._reminders,
-      firedReminders: this._firedReminders,
+      clock: this.clock.now,
+      reminders: this.clock.reminders,
+      firedReminders: this.clock.fired,
     };
   }
 
-  /**
-   * Parses a script and links it against the loaded world. 
-   * The script is its own document headed by `reference world "<name>"`. 
-   * Diagnostics are returned, not thrown, with line numbers relative to the source text.
-   * If a script doesnt have a headed it is likely called from an event.
-   */
+  /** Parses a script against the loaded world; see `parseScript` in script-parser.ts. */
   async parseScript(source: string): Promise<{ codeBlock?: CodeBlock; errors: ScriptParseError[] }> {
     if (!this._model || !this._worldSource) {
       return { errors: [{ message: 'No world is loaded.', line: 0 }] };
     }
-    const worldName = this._model.World.name;
-    const hasHeader = /^\s*reference\s+world\b/.test(source);
-    const scriptSource = hasHeader ? source : `reference world "${worldName}"\n${source}`;
-    const addedLines = hasHeader ? 0 : 1;
-
-    const { shared } = createDndDslServices(NodeFileSystem);
-    const ws = shared.workspace;
-    const worldUri = URI.parse('memory://script/world.dnd');
-    const scriptUri = URI.parse('memory://script/run.dnd');
-    const worldDoc = ws.LangiumDocumentFactory.fromString(this._worldSource, worldUri);
-    const scriptDoc = ws.LangiumDocumentFactory.fromString(scriptSource, scriptUri);
-    ws.LangiumDocuments.addDocument(worldDoc);
-    ws.LangiumDocuments.addDocument(scriptDoc);
-    // Load pre declared objects
-    await registerBuiltinDocument(shared);
-    await ws.DocumentBuilder.build([worldDoc, scriptDoc], { validation: true });
-
-    const errors: ScriptParseError[] = [];
-    for (const e of scriptDoc.parseResult.parserErrors) {
-      const line = (e.token?.startLine ?? 1) - 1;
-      errors.push({ message: e.message, line: Math.max(0, line - addedLines) });
-    }
-    for (const d of scriptDoc.diagnostics ?? []) {
-      if (d.severity !== 1) continue;
-      errors.push({ message: d.message, line: Math.max(0, d.range.start.line - addedLines) });
-    }
-
-    const scriptWorld = (scriptDoc.parseResult.value as Model).World;
-    if (scriptWorld && !scriptWorld.isReference) {
-      errors.push({ message: 'A script must start with `reference world "<name>"`.', line: 0 });
-    } else if (scriptWorld?.isReference && scriptWorld.name !== worldName) {
-      errors.push({ message: `Script targets world "${scriptWorld.name}" but "${worldName}" is loaded.`, line: 0 });
-    }
-
-    await ws.LangiumDocuments.deleteDocument(worldUri);
-    await ws.LangiumDocuments.deleteDocument(scriptUri);
-
-    return { codeBlock: errors.length ? undefined : scriptWorld?.script, errors };
+    return parseScript(this._model.World.name, this._worldSource, source);
   }
 
   getRenderedWorld(): StateSourceView {
@@ -247,68 +178,8 @@ export class WorldStateService {
     fs.writeFileSync(this._statePath, JSON.stringify(this.snapshotOverlayFile(), null, 2), 'utf-8');
   }
 
-  getClock(): number {
-    return this._clock;
-  }
-
-  getReminders(): ScheduledReminder[] {
-    return this._reminders;
-  }
-
-  getFiredReminders(): FiredReminder[] {
-    return this._firedReminders;
-  }
-
-  setClock(clock: number): void {
-    this._clock = clock;
-  }
-
-  setReminders(reminders: ScheduledReminder[]): void {
-    this._reminders = reminders;
-  }
-
-  setFiredReminders(firedReminders: FiredReminder[]): void {
-    this._firedReminders = firedReminders;
-  }
-
-  /** Appends reminders that fired outside a clock tick (a `remind` with no `after`). */
-  addFiredReminders(fired: FiredReminder[]): void {
-    this._firedReminders.push(...fired);
-  }
-
-  /** 
-   *  Advances the clock and moves every now-due reminder into `_firedReminders`
-   *  (effectRan starts false - CommandService flips it after running the effect, since only it has interpreter access).
-   *  Returns the newly-fired ones.
-   **/
-  advanceClock(deltaRounds: number): FiredReminder[] {
-    this._clock += deltaRounds;
-    const due = this._reminders.filter(r => r.fireAtRound <= this._clock);
-    this._reminders = this._reminders.filter(r => r.fireAtRound > this._clock);
-    const justFired: FiredReminder[] = due.map(r => ({
-      id: r.id,
-      label: r.label,
-      severity: r.severity,
-      createdAtRound: r.createdAtRound,
-      pin: r.pin,
-      bodyLocator: r.bodyLocator,
-      firedAtRound: this._clock,
-      effectRan: false,
-    }));
-    this._firedReminders.push(...justFired);
-    return justFired;
-  }
-
-  /** Removes one entry from firedReminders. Returns whether it was found. */
-  ackReminder(id: string): boolean {
-    const index = this._firedReminders.findIndex(r => r.id === id);
-    if (index < 0) return false;
-    this._firedReminders.splice(index, 1);
-    return true;
-  }
-
   getHandlerIndex(): HandlerIndex {
-    return { changeHandlers: this._changeHandlers, triggerHandlers: this._triggerHandlers };
+    return this._handlers;
   }
 
   getModel(): Model | undefined {
@@ -316,7 +187,7 @@ export class WorldStateService {
   }
 
   getWorldState(): any {
-    this._worldState.clock = this._clock;
+    this._worldState.clock = this.clock.now;
     return this._worldState;
   }
 
@@ -351,45 +222,8 @@ export class WorldStateService {
    **/
   resetOverlay(): void {
     this._overlay = {};
-    this._clock = 0;
-    this._reminders = [];
-    this._firedReminders = [];
+    this.clock.reset();
     this.rebuildWorldState();
-  }
-
-  /** 
-   *  Indexes every OnBlock in the model by its resolved target, so a write or event
-   *  trigger can look up matching handlers in O(1) instead of walking the AST per write.
-   *  Rebuilt only on reparse.
-   **/
-  private buildHandlerIndex(): void {
-    this._changeHandlers = new Map();
-    this._triggerHandlers = new Map();
-    if (!this._model) return;
-
-    for (const node of AstUtils.streamAllContents(this._model)) {
-      if (!isOnBlock(node)) continue;
-      const occ = node.occurrence;
-
-      if (isChangeOccurrence(occ)) {
-        let path;
-        try {
-          path = this.interpreterService.resolveStaticRefChainToStatePath(occ.target);
-        } catch {
-          continue;
-        }
-        const key = encodeStatePath(path);
-        const list = this._changeHandlers.get(key) ?? [];
-        list.push(node);
-        this._changeHandlers.set(key, list);
-      } else {
-        const eventName = occ.target.val.ref?.name;
-        if (!eventName) continue;
-        const list = this._triggerHandlers.get(eventName) ?? [];
-        list.push(node);
-        this._triggerHandlers.set(eventName, list);
-      }
-    }
   }
 
   private rebuildWorldState(): void {

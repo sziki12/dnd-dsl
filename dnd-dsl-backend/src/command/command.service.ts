@@ -172,7 +172,7 @@ export class CommandService {
     const model = this.worldStateService.getModel();
     if (!model) throw new Error('No model loaded');
 
-    const justFired = this.worldStateService.advanceClock(durationToRounds(cmd.amount, cmd.unit));
+    const justFired = this.worldStateService.clock.advance(durationToRounds(cmd.amount, cmd.unit));
 
     const state = this.worldStateService.getWorldState();
     state.runtimeVariables ??= {};
@@ -199,7 +199,7 @@ export class CommandService {
     const questCtx = this.newEvalContext(model, state.runtimeVariables, { firedReminders: firedFromBodies, events: allEvents });
     this.interpreterService.recheckQuestStatuses(questCtx);
     this.flushPendingWrites(questCtx);
-    this.worldStateService.addFiredReminders(firedFromBodies);
+    this.worldStateService.clock.addFired(firedFromBodies);
 
     this.commit(cmd, previous);
     return { ...this.buildResponse(), firedReminders: [...justFired, ...firedFromBodies], events: this.encodeEvents(allEvents) };
@@ -222,7 +222,7 @@ export class CommandService {
 
     const state = this.worldStateService.getWorldState();
     const ctx = this.newEvalContext(model, { ...(state.runtimeVariables ?? {}) }, {
-      reminders: structuredClone(this.worldStateService.getReminders()),
+      reminders: structuredClone(this.worldStateService.clock.reminders),
     });
 
     let returnValue: unknown;
@@ -235,7 +235,7 @@ export class CommandService {
 
     // The script's own scope and reminders replace the world's, so they are installed before the shared end.
     state.runtimeVariables = ctx.scope;
-    this.worldStateService.setReminders(ctx.reminders);
+    this.worldStateService.clock.reminders = ctx.reminders;
     return this.finish(cmd, previous, ctx, { scriptResult: { returnValue } }, false);
   }
 
@@ -245,7 +245,7 @@ export class CommandService {
    **/
   private finish(cmd: Command, previous: RuntimeStateSnapshot, ctx: EvalContext, extra: Partial<CommandResponse> = {}, recheck = true): CommandResponse {
     if (recheck) this.interpreterService.recheckQuestStatuses(ctx);
-    this.worldStateService.addFiredReminders(ctx.firedReminders!);
+    this.worldStateService.clock.addFired(ctx.firedReminders!);
     this.flushPendingWrites(ctx);
     this.commit(cmd, previous);
     return { ...this.buildResponse(), ...extra, firedReminders: nonEmpty(ctx.firedReminders!), events: this.encodeEvents(ctx.events!) };
@@ -268,8 +268,8 @@ export class CommandService {
     return {
       scope,
       worldState: this.worldStateService.getWorldState(),
-      clock: this.worldStateService.getClock(),
-      reminders: this.worldStateService.getReminders(),
+      clock: this.worldStateService.clock.now,
+      reminders: this.worldStateService.clock.reminders,
       model,
       pendingOverlayWrites: [],
       triggeredEvents: new Set(),
@@ -304,7 +304,7 @@ export class CommandService {
   }
 
   private applyAckReminder(cmd: AckReminderCommand): void {
-    if (!this.worldStateService.ackReminder(cmd.reminderId)) {
+    if (!this.worldStateService.clock.ack(cmd.reminderId)) {
       throw new Error(`No fired reminder with id '${cmd.reminderId}' to acknowledge`);
     }
   }
@@ -357,18 +357,18 @@ export class CommandService {
     return {
       overlay: structuredClone(this.worldStateService.getOverlay()),
       runtimeVars: structuredClone(this.getRuntimeVariables()),
-      clock: this.worldStateService.getClock(),
-      reminders: structuredClone(this.worldStateService.getReminders()),
-      firedReminders: structuredClone(this.worldStateService.getFiredReminders()),
+      clock: this.worldStateService.clock.now,
+      reminders: structuredClone(this.worldStateService.clock.reminders),
+      firedReminders: structuredClone(this.worldStateService.clock.fired),
     };
   }
 
   private restoreRuntimeState(snapshot: RuntimeStateSnapshot): void {
     this.worldStateService.restoreOverlay(structuredClone(snapshot.overlay));
     this.setRuntimeVariables(structuredClone(snapshot.runtimeVars));
-    this.worldStateService.setClock(snapshot.clock);
-    this.worldStateService.setReminders(structuredClone(snapshot.reminders));
-    this.worldStateService.setFiredReminders(structuredClone(snapshot.firedReminders));
+    this.worldStateService.clock.now = snapshot.clock;
+    this.worldStateService.clock.reminders = structuredClone(snapshot.reminders);
+    this.worldStateService.clock.fired = structuredClone(snapshot.firedReminders);
   }
 
   private buildResponse(): CommandResponse {
