@@ -758,40 +758,17 @@ export class LangiumInterpreterService {
      * Returns the function's return value, or undefined if the function has no return statement.
      */
     callFunctionByName(model: Model, functionName: string, args: any[], ctx: EvalContext): any {
-        let decl = model.World.functions.find(f => f.name === functionName);
-        if(!decl) {
-            console.log("Calling predefined function:", functionName, args);
-            const predefined = predefinedFunctionsAsMap[functionName];
-            if (!predefined) throw new Error(`Function '${functionName}' not found`);
+        const decl = model.World.functions.find(f => f.name === functionName);
+        if (decl) return this.callFunctionDecl(ctx, decl, args);
 
-            const result = predefined(...args);
-            console.log(`Function '${functionName}' returned:`, result);
-            return result;
-        }
-        if (!decl) throw new Error(`Function '${functionName}' not found`);
-        console.log("Calling function:", functionName, args);
-        return this.callFunctionDecl(ctx, decl, args);
+        const predefined = predefinedFunctionsAsMap[functionName];
+        if (!predefined) throw new Error(`Function '${functionName}' not found`);
+        return predefined(...args);
     }
 
     private callFunctionDecl(callerCtx: EvalContext, decl: FunctionDeclaration, args: any[]): any {
-         const localCtx: EvalContext = {
-            scope: Object.create(callerCtx.scope),
-            worldState: callerCtx.worldState,
-            clock: callerCtx.clock,
-            reminders: callerCtx.reminders,
-            model: callerCtx.model,
-            pendingOverlayWrites: callerCtx.pendingOverlayWrites,
-            triggeredEvents: callerCtx.triggeredEvents,
-            firedReminders: callerCtx.firedReminders,
-            events: callerCtx.events,
-            changeHandlers: callerCtx.changeHandlers,
-            triggerHandlers: callerCtx.triggerHandlers,
-            firedHandlers: callerCtx.firedHandlers,
-            handlerDepth: callerCtx.handlerDepth,
-            thisEntity: callerCtx.thisEntity,
-            parentEntity: callerCtx.parentEntity,
-            foreign: callerCtx.foreign,
-        };
+        // A spread, so a field added to EvalContext later reaches the callee without touching this.
+        const localCtx: EvalContext = { ...callerCtx, scope: Object.create(callerCtx.scope) };
 
         decl.params.forEach((param, i) => {
             const name = param.name ?? param.target ?? '';
@@ -801,7 +778,6 @@ export class LangiumInterpreterService {
         if (!decl.codeBlock) return undefined;
 
         const result = this.runCodeBlock(localCtx, decl.codeBlock);
-        console.log(`Function '${decl.name}' returned:`, result instanceof ReturnSignal ? result.value : undefined);
         return result instanceof ReturnSignal ? result.value : undefined;
     }
 
