@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import fs from 'fs';
 import path from 'path';
-import { isUsableFolderName } from '../image/map-image-store.js';
+import { isUsableFolderName } from '../common/safe-segment.js';
 
 // Disk layout: a world is <root>/<adventure>/<world>.dnd, or a folder <root>/<adventure>/<world>/ whose .dnd files are
 // equal parts of it. Beside the world, in both cases: <world>.state.json, .layout.json, .mapview.json, its named states
