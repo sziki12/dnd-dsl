@@ -1,13 +1,11 @@
 import { Body, Controller, Get, Post, Query } from '@nestjs/common';
-import { basename } from "path"
 import { type FileDto } from "./dto/save-file.dto.js"
 import { FileService } from './file.service.js';
 import { AdventureService } from '../adventure/adventure.service.js';
 import { StateSyncGateway } from '../state-sync/state-sync.gateway.js';
-import { EMPTY_STATE_OVERLAY, type StateOverlayFile } from '../world-state/state-overlay.types.js';
-import { readStateFile } from '../world-state/state-file-store.js';
-import { readMapView, writeMapView, type MapViewEntry } from './map-view-store.js';
-import { readLayout, writeLayout, type Layout } from './layout-store.js';
+import type { StateOverlayFile } from '../world-state/state-overlay.types.js';
+import type { MapViewEntry } from './map-view-store.js';
+import type { Layout } from './layout-store.js';
 
 @Controller('file')
 export class FileController {
@@ -21,8 +19,7 @@ export class FileController {
     // A world is one file or several (see adventure-store.ts); `file` names one of them and may be left out for one file.
     @Get('list')
     listFiles(@Query('adventure') adventure: string, @Query('world') world: string): { kind: 'file' | 'folder'; files: string[] } {
-        const { kind, files } = this.fileService.getWorldFiles(adventure, world)
-        return { kind, files: files.map(file => basename(file)) };
+        return this.fileService.listWorldFiles(adventure, world);
     }
 
     @Get('adventure')
@@ -57,7 +54,7 @@ export class FileController {
         @Query('location') location: string,
         @Body() positions: Layout
     ): { success: boolean } {
-        writeLayout(this.fileService.getLayoutFilePath(adventure, world), location, positions);
+        this.fileService.writeLayout(adventure, world, location, positions);
         return { success: true };
     }
 
@@ -67,7 +64,7 @@ export class FileController {
         @Query('world') world: string,
         @Query('location') location: string,
     ): Layout {
-        return readLayout(this.fileService.getLayoutFilePath(adventure, world), location);
+        return this.fileService.readLayout(adventure, world, location);
     }
 
     // Map view settings (colours, labels, node size, ...) per location. An empty body clears the location's entry.
@@ -78,7 +75,7 @@ export class FileController {
         @Query('location') location: string,
         @Body() settings: MapViewEntry,
     ): { success: boolean } {
-        writeMapView(this.fileService.getViewFilePath(adventure, world), location, settings);
+        this.fileService.writeMapView(adventure, world, location, settings);
         return { success: true };
     }
 
@@ -88,12 +85,12 @@ export class FileController {
         @Query('world') world: string,
         @Query('location') location: string,
     ): MapViewEntry {
-        return readMapView(this.fileService.getViewFilePath(adventure, world), location);
+        return this.fileService.readMapView(adventure, world, location);
     }
 
     @Get('state/load')
     loadState(@Query('adventure') adventure: string, @Query('world') world: string): StateOverlayFile {
-        return readStateFile(this.fileService.getStateFilePath(adventure, world)) ?? EMPTY_STATE_OVERLAY;
+        return this.fileService.readState(adventure, world);
     }
 
     @Post('state/reset')
