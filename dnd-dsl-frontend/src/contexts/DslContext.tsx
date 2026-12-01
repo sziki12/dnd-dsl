@@ -78,7 +78,7 @@ export function DslContextNode({ children }: { children: React.ReactNode }) {
     const response = await fetch(endpoint, { method: 'POST' });
     if (!response.ok) {
       const body = await response.json().catch(() => null);
-      const errors = Array.isArray(body?.errors) ? (body.errors as string[]) : ['Parse failed'];
+      const errors = Array.isArray(body?.errors) ? (body.errors as string[]) : [typeof body?.message === 'string' ? body.message : 'Parse failed'];
       console.warn('World reparse failed', errors);
       return { ok: false, errors };
     }

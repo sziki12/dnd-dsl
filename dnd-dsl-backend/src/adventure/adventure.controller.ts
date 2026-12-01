@@ -1,8 +1,7 @@
-import { BadRequestException, Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
-import { DndDslParseError } from '@dnd-cli/main.js';
+import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
 import { LoopbackGuard } from '../common/loopback.guard.js';
 import { AdventureService } from './adventure.service.js';
-import { AdventureError, type WorldRef } from './adventure-store.js';
+import type { WorldRef } from './adventure-store.js';
 
 @Controller('adventure')
 export class AdventureController {
@@ -72,17 +71,8 @@ export class AdventureController {
         return this.run(() => this.adventureService.reveal());
     }
 
-    /** A caller's mistake or a world that does not parse is a 400 with a readable message; anything else stays a 500. */
+    // An AdventureError is already a 400 and ParseErrorFilter answers a world that does not parse; anything else stays a 500.
     private async run<T>(action: () => T | Promise<T>): Promise<T | { success: true }> {
-        try {
-            return (await action()) ?? { success: true };
-        } catch (e) {
-            if (e instanceof AdventureError) throw new BadRequestException(e.message);
-            if (e instanceof DndDslParseError) {
-                const errors = e.diagnostics.map(d => d.message);
-                throw new BadRequestException({ message: `The world has errors: ${errors.join('; ')}`, errors });
-            }
-            throw e;
-        }
+        return (await action()) ?? { success: true };
     }
 }

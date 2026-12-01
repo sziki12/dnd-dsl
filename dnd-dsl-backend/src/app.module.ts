@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { APP_FILTER } from '@nestjs/core';
+import { ParseErrorFilter } from './common/parse-error.filter.js';
 import { WorldController } from './world/world.controller.js';
 import { LangiumInterpreterService } from './langium-interpreter/langium-interpreter.service.js';
 import { LangiumConnectionGateway } from './langium-connection/langium-connection.service.js';
@@ -18,6 +20,7 @@ import { WorldRegistry } from './adventure/world-registry.service.js';
   imports: [],
   controllers: [WorldController, FileController, ImageController, CommandController, AdventureController],
   providers: [
+    { provide: APP_FILTER, useClass: ParseErrorFilter },
     LangiumInterpreterService,
     LangiumConnectionGateway,
     SettingsService,

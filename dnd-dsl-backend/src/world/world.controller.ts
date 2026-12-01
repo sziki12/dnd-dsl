@@ -1,8 +1,6 @@
-import { Controller, Get, Post, Query, BadRequestException } from '@nestjs/common';
-import { DndDslParseError } from '@dnd-cli/main.js';
+import { Controller, Get, Post, Query } from '@nestjs/common';
 import { WorldStateService } from '../world-state/world-state.service.js';
 import { AdventureService } from '../adventure/adventure.service.js';
-import { AdventureError } from '../adventure/adventure-store.js';
 
 @Controller()
 export class WorldController {
@@ -13,18 +11,8 @@ export class WorldController {
 
   @Post('/parse')
   async parseLanguage(@Query('adventure') adventure: string, @Query('world') world: string) {
-    try {
-      await this.adventureService.reload(adventure, world)
-      return 'Model generated successfully'
-    } catch (e) {
-      if (e instanceof DndDslParseError) {
-        throw new BadRequestException({ success: false, errors: e.diagnostics.map(d => d.message) })
-      }
-      if (e instanceof AdventureError) {
-        throw new BadRequestException({ success: false, errors: [e.message] })
-      }
-      throw e
-    }
+    await this.adventureService.reload(adventure, world)
+    return 'Model generated successfully'
   }
 
   @Get('/world')
