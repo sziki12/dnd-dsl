@@ -11,7 +11,7 @@ import {
   OnBlock,
 } from '@dnd-language/index.js';
 import { AstUtils } from 'langium';
-import { parseModel, parseWorld, stringifyNode } from '@dnd-cli/main.js';
+import { parseWorld, stringifyNode } from '@dnd-cli/main.js';
 import { registerBuiltinDocument } from '@dnd-language/builtin-documents.js';
 import {
   decodeStatePath,
@@ -26,16 +26,10 @@ import { applyOverlayToServed, spliceOverlayValue as spliceOverlayInto } from '@
 import { foreignWorldNames, type ForeignWorlds } from '@dnd-language/evaluation/dnd-dsl-foreign.js';
 import type { FiredReminder, ScheduledReminder } from '@dnd-language/evaluation/dnd-dsl-reminders.js';
 import { LangiumInterpreterService } from '../langium-interpreter/langium-interpreter.service.js';
-import { predefinedFunctions, predefinedFunctionsAsMap } from '../predefined/predefined-functions.js';
+import { predefinedFunctionsAsMap } from '../predefined/predefined-functions.js';
 import { type StateOverlayFile } from './state-overlay.types.js';
 import * as fs from 'fs';
 import { renderSourceWithState, StateSourceView } from '@dnd-language/evaluation/dnd-dsl-state-source.js';
-
-export type FunctionSummary = {
-  name: string;
-  params: string[];
-  description?: string;
-};
 
 export type PredefinedFunctionSummary = {
   name: string;
@@ -44,16 +38,6 @@ export type PredefinedFunctionSummary = {
   /** A statement-position call also stores its result into its first argument. */
   writesBack?: boolean;
   code: (...args: any[]) => any;
-};
-
-export type EventSummary = {
-  name: string;
-  description?: string;
-};
-
-export type DeclaredFunctionsResponse = {
-  functions: FunctionSummary[];
-  predefinedFunctions: PredefinedFunctionSummary[];
 };
 
 /** One parse/link problem in a script, with a line number relative to the DM's text. */
@@ -94,12 +78,6 @@ export class WorldStateService {
   private _triggerHandlers: Map<string, OnBlock[]> = new Map();
 
   constructor(private readonly interpreterService: LangiumInterpreterService) {}
-
-  /** One file, whatever world it declares. */
-  async loadFromFile(dndFilePath: string, statePath?: string): Promise<any> {
-    const model = await parseModel(dndFilePath);
-    return this.install(model, fs.readFileSync(dndFilePath, 'utf-8'), statePath);
-  }
 
   /**
    * The world `worldName` from its files: one, or the equal parts of a folder, each saying `world "<worldName>"`.
@@ -334,30 +312,6 @@ export class WorldStateService {
   getWorldState(): any {
     this._worldState.clock = this._clock;
     return this._worldState;
-  }
-
-  setWorldState(state: any): void {
-    this._worldState = state;
-  }
-
-  getFunctions(): DeclaredFunctionsResponse {
-    if (!this._model) return { functions: [], predefinedFunctions: [] };
-    return {
-      functions : this._model.World.functions.map(f => ({
-        name: f.name,
-        params: f.params.map(p => p.name ?? p.target ?? ''),
-        description: f.description,
-      })),
-      predefinedFunctions: predefinedFunctions
-    }
-  }
-
-  getEvents(): EventSummary[] {
-    if (!this._model) return [];
-    return this._model.World.events.map(e => ({
-      name: e.name,
-      description: e.description,
-    }));
   }
 
   getOverlay(): Record<string, unknown> {
