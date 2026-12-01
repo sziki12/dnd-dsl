@@ -2,7 +2,6 @@ import { Body, Controller, Get, Post, Query } from '@nestjs/common';
 import { type FileDto } from "./dto/save-file.dto.js"
 import { FileService } from './file.service.js';
 import { AdventureService } from '../adventure/adventure.service.js';
-import { StateSyncGateway } from '../state-sync/state-sync.gateway.js';
 import type { StateOverlayFile } from '../world-state/state-overlay.types.js';
 import type { MapViewEntry } from './map-view-store.js';
 import type { Layout } from './layout-store.js';
@@ -13,7 +12,6 @@ export class FileController {
     constructor(
         private readonly fileService: FileService,
         private readonly adventureService: AdventureService,
-        private readonly stateSyncGateway: StateSyncGateway,
       ) {}
 
     // A world is one file or several (see adventure-store.ts); `file` names one of them and may be left out for one file.
@@ -30,7 +28,6 @@ export class FileController {
     @Post('save')
     saveDnDFile(@Body() dto: FileDto): { success: boolean } {
         this.fileService.writeWorldFile(dto.identifier.adventure, dto.identifier.world, dto.file, dto.content);
-        this.stateSyncGateway.broadcastFilesChanged();
         return { success: true };
     }
 
@@ -43,7 +40,6 @@ export class FileController {
     @Post('new')
     newFile(@Body() body: { adventure: string; world: string; file: string }): { file: string } {
         const file = this.fileService.addWorldFile(body?.adventure, body?.world, body?.file);
-        this.stateSyncGateway.broadcastFilesChanged();
         return { file };
     }
 

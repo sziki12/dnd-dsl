@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { basename } from 'path';
 import { SettingsService } from '../settings/settings.service.js';
+import { StateSyncGateway } from '../state-sync/state-sync.gateway.js';
 import { EMPTY_STATE_OVERLAY, type StateOverlayFile } from '../world-state/state-overlay.types.js';
 import { readStateFile } from '../world-state/state-file-store.js';
 import { readLayout, writeLayout, type Layout } from './layout-store.js';
@@ -10,7 +11,8 @@ import { addWorldFile, readAdventureFiles, readWorldFile, sidecarPath, worldFile
 @Injectable()
 export class FileService {
     constructor(
-            private readonly settingsService: SettingsService
+            private readonly settingsService: SettingsService,
+            private readonly stateSyncGateway: StateSyncGateway,
           ) { }
 
     /** The files the world is written in (one, or the parts in its folder). */
@@ -41,12 +43,15 @@ export class FileService {
     writeWorldFile(adventure: string, world: string, file: string | undefined, content: string): void
     {
         writeWorldFile(this.settingsService.requireSourceFolder(), { adventure, world }, file, content)
+        this.stateSyncGateway.broadcastFilesChanged()
     }
 
     /** Adds a file to the world (turning a one-file world into a folder) and returns its name. */
     addWorldFile(adventure: string, world: string, file: string): string
     {
-        return addWorldFile(this.settingsService.requireSourceFolder(), { adventure, world }, file)
+        const name = addWorldFile(this.settingsService.requireSourceFolder(), { adventure, world }, file)
+        this.stateSyncGateway.broadcastFilesChanged()
+        return name
     }
 
     private layoutFile(adventure: string, world: string): string
