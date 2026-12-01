@@ -11,7 +11,7 @@ import {
   OnBlock,
 } from '@dnd-language/index.js';
 import { AstUtils } from 'langium';
-import { parseWorld, stringifyNode } from '@dnd-cli/main.js';
+import { parseModel, parseWorld, stringifyNode } from '@dnd-cli/main.js';
 import { registerBuiltinDocument } from '@dnd-language/builtin-documents.js';
 import {
   decodeStatePath,
@@ -78,6 +78,12 @@ export class WorldStateService {
   private _triggerHandlers: Map<string, OnBlock[]> = new Map();
 
   constructor(private readonly interpreterService: LangiumInterpreterService) {}
+
+  /** One file, whatever world it declares. Used by the interpreter test harness in the language package. */
+  async loadFromFile(dndFilePath: string, statePath?: string): Promise<any> {
+    const model = await parseModel(dndFilePath);
+    return this.install(model, fs.readFileSync(dndFilePath, 'utf-8'), statePath);
+  }
 
   /**
    * The world `worldName` from its files: one, or the equal parts of a folder, each saying `world "<worldName>"`.

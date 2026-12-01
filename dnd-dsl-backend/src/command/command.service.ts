@@ -37,13 +37,11 @@ const nonEmpty = <T,>(arr: T[]): T[] | undefined => (arr.length ? arr : undefine
 type HistoryEntry = {
   command: Command;
   previous: RuntimeStateSnapshot;
-  /** 
-   *  Only captured for CALL_FUNCTION/TRIGGER_EVENT/ADVANCE_TIME. Lets redo restore the
-   *  exact post-execution result instead of re-running the interpreter, which could be
-   *  non-deterministic (predefined random function). Every other command
-   *  type is deterministic, so its redo just reapplies the command instead. 
+  /**
+   *  Captured for every command. Redo restores it instead of re-running the command, which
+   *  could be non-deterministic (a random predefined function, or handlers that roll dice).
    **/
-  post?: RuntimeStateSnapshot;
+  post: RuntimeStateSnapshot;
 };
 
 @Injectable()
@@ -57,45 +55,28 @@ export class CommandService {
     private readonly stateSyncGateway: StateSyncGateway,
   ) {}
 
+  /** A command that throws leaves the world as it was: nothing half-applied, no history step. */
   async execute(cmd: Command): Promise<CommandResponse> {
-    const response = await this.dispatch(cmd);
+    const previous = this.snapshotRuntimeState();
+    let response: CommandResponse;
+    try {
+      response = await this.dispatch(cmd, previous);
+    } catch (e) {
+      this.restoreRuntimeState(previous);
+      throw e;
+    }
     this.stateSyncGateway.broadcastState(response);
     return response;
   }
 
-  private async dispatch(cmd: Command): Promise<CommandResponse> {
-    if (cmd.type === 'CALL_FUNCTION') return this.executeCallFunction(cmd);
-    if (cmd.type === 'TRIGGER_EVENT') return this.executeTriggerEvent(cmd);
-    if (cmd.type === 'ADVANCE_TIME') return this.executeAdvanceTime(cmd);
-    if (cmd.type === 'RUN_SCRIPT') return this.executeRunScript(cmd);
-
-    const previous = this.snapshotRuntimeState();
-
-    // A plain write can fire `on change` handlers and unlock or finish a quest, and the blocks that run
-    // may roll dice, so this command is no longer deterministic: it takes a `post` snapshot
-    // like the others, and redo restores that instead of re-applying it.
-    const model = this.worldStateService.getModel();
-    if (!model) {
-      this.applyCommand(cmd);
-      this.worldStateService.persistOverlay();
-      this.history.push({ command: cmd, previous });
-      this.future.splice(0);
-      return this.buildResponse();
+  private async dispatch(cmd: Command, previous: RuntimeStateSnapshot): Promise<CommandResponse> {
+    switch (cmd.type) {
+      case 'CALL_FUNCTION': return this.executeCallFunction(cmd, previous);
+      case 'TRIGGER_EVENT': return this.executeTriggerEvent(cmd, previous);
+      case 'ADVANCE_TIME': return this.executeAdvanceTime(cmd, previous);
+      case 'RUN_SCRIPT': return this.executeRunScript(cmd, previous);
+      default: return this.executePlainCommand(cmd, previous);
     }
-
-    const state = this.worldStateService.getWorldState();
-    state.runtimeVariables ??= {};
-    const ctx = this.newEvalContext(model, state.runtimeVariables);
-    this.applyCommand(cmd, ctx);
-    this.interpreterService.recheckQuestStatuses(ctx);
-    this.worldStateService.addFiredReminders(ctx.firedReminders!);
-    this.flushPendingWrites(ctx);
-
-    const post = this.snapshotRuntimeState();
-    this.history.push({ command: cmd, previous, post });
-    this.future.splice(0);
-    this.worldStateService.persistOverlay();
-    return { ...this.buildResponse(), firedReminders: nonEmpty(ctx.firedReminders!), events: this.encodeEvents(ctx.events!) };
   }
 
   // Only the page StateSyncGateway currently considers "in control" may rewind the shared history.
@@ -116,11 +97,7 @@ export class CommandService {
     this.assertController(clientId);
     const entry = this.future.shift();
     if (entry) {
-      if (entry.post) {
-        this.restoreRuntimeState(entry.post);
-      } else {
-        this.applyCommand(entry.command);
-      }
+      this.restoreRuntimeState(entry.post);
       this.worldStateService.persistOverlay();
       this.history.push(entry);
     }
@@ -143,38 +120,42 @@ export class CommandService {
 
   /**
    *  Pushes the current state to every connected page with no change of its own.
-   *  Used after a POST /parse reparse, which doesn't go through execute(). 
+   *  Used after a POST /parse reparse, which doesn't go through execute().
    **/
   notifyWorldReloaded(): void {
     this.stateSyncGateway.broadcastState(this.buildResponse());
   }
 
-  private executeCallFunction(cmd: CallFunctionCommand): CommandResponse {
+  /** ASSIGN_VARIABLE, ASSIGN_RUNTIME_VARIABLE, ACK_REMINDER. A write can still fire `on change` handlers and finish a quest. */
+  private executePlainCommand(cmd: Command, previous: RuntimeStateSnapshot): CommandResponse {
+    const model = this.worldStateService.getModel();
+    if (!model) {
+      // Runtime variables and reminder acks need no world; ASSIGN_VARIABLE reports the missing model itself.
+      this.applyCommand(cmd);
+      this.commit(cmd, previous);
+      return this.buildResponse();
+    }
+
+    const state = this.worldStateService.getWorldState();
+    state.runtimeVariables ??= {};
+    const ctx = this.newEvalContext(model, state.runtimeVariables);
+    this.applyCommand(cmd, ctx);
+    return this.finish(cmd, previous, ctx);
+  }
+
+  private executeCallFunction(cmd: CallFunctionCommand, previous: RuntimeStateSnapshot): CommandResponse {
     const model = this.worldStateService.getModel();
     if (!model) throw new Error('No model loaded');
-
-    const previous = this.snapshotRuntimeState();
 
     const state = this.worldStateService.getWorldState();
     const ctx = this.newEvalContext(model, { ...(state.runtimeVariables ?? {}) });
     const result = this.interpreterService.callFunctionByName(model, cmd.functionName, cmd.args, ctx);
-    this.interpreterService.recheckQuestStatuses(ctx);
-    this.worldStateService.addFiredReminders(ctx.firedReminders!);
-    this.flushPendingWrites(ctx);
-
-    const post = this.snapshotRuntimeState();
-    this.history.push({ command: cmd, previous, post });
-    this.future.splice(0);
-    this.worldStateService.persistOverlay();
-
-    return { ...this.buildResponse(), result, firedReminders: nonEmpty(ctx.firedReminders!), events: this.encodeEvents(ctx.events!) };
+    return this.finish(cmd, previous, ctx, { result });
   }
 
-  private executeTriggerEvent(cmd: TriggerEventCommand): CommandResponse {
+  private executeTriggerEvent(cmd: TriggerEventCommand, previous: RuntimeStateSnapshot): CommandResponse {
     const model = this.worldStateService.getModel();
     if (!model) throw new Error('No model loaded');
-
-    const previous = this.snapshotRuntimeState();
 
     const state = this.worldStateService.getWorldState();
     state.runtimeVariables ??= {};
@@ -184,23 +165,13 @@ export class CommandService {
     // fireEvent marks the event as running, so a self-`trigger` is guarded too.
     const ctx = this.newEvalContext(model, state.runtimeVariables);
     this.interpreterService.fireEvent(ctx, cmd.eventName);
-    this.interpreterService.recheckQuestStatuses(ctx);
-    this.worldStateService.addFiredReminders(ctx.firedReminders!);
-    this.flushPendingWrites(ctx);
-
-    const post = this.snapshotRuntimeState();
-    this.history.push({ command: cmd, previous, post });
-    this.future.splice(0);
-    this.worldStateService.persistOverlay();
-
-    return { ...this.buildResponse(), firedReminders: nonEmpty(ctx.firedReminders!), events: this.encodeEvents(ctx.events!) };
+    return this.finish(cmd, previous, ctx);
   }
 
-  private executeAdvanceTime(cmd: AdvanceTimeCommand): CommandResponse {
+  private executeAdvanceTime(cmd: AdvanceTimeCommand, previous: RuntimeStateSnapshot): CommandResponse {
     const model = this.worldStateService.getModel();
     if (!model) throw new Error('No model loaded');
 
-    const previous = this.snapshotRuntimeState();
     const justFired = this.worldStateService.advanceClock(durationToRounds(cmd.amount, cmd.unit));
 
     const state = this.worldStateService.getWorldState();
@@ -230,24 +201,18 @@ export class CommandService {
     this.flushPendingWrites(questCtx);
     this.worldStateService.addFiredReminders(firedFromBodies);
 
-    const post = this.snapshotRuntimeState();
-    this.history.push({ command: cmd, previous, post });
-    this.future.splice(0);
-    this.worldStateService.persistOverlay();
-
+    this.commit(cmd, previous);
     return { ...this.buildResponse(), firedReminders: [...justFired, ...firedFromBodies], events: this.encodeEvents(allEvents) };
   }
 
-  /** 
+  /**
    *  Parses + links the script against the loaded world, runs it in isolation
    *  (scope/reminders are copies, entity writes are deferred), then commits
-   *  everything as one HistoryEntry. A parse or runtime failure commits nothing. 
+   *  everything as one HistoryEntry. A parse or runtime failure commits nothing.
    **/
-  private async executeRunScript(cmd: RunScriptCommand): Promise<CommandResponse> {
+  private async executeRunScript(cmd: RunScriptCommand, previous: RuntimeStateSnapshot): Promise<CommandResponse> {
     const model = this.worldStateService.getModel();
     if (!model) throw new Error('No world is loaded');
-
-    const previous = this.snapshotRuntimeState();
 
     const { codeBlock, errors } = await this.worldStateService.parseScript(cmd.source);
     if (errors.length || !codeBlock) {
@@ -268,27 +233,35 @@ export class CommandService {
     }
     this.interpreterService.recheckQuestStatuses(ctx);
 
+    // The script's own scope and reminders replace the world's, so they are installed before the shared end.
     state.runtimeVariables = ctx.scope;
     this.worldStateService.setReminders(ctx.reminders);
-    this.worldStateService.addFiredReminders(ctx.firedReminders!);
-    this.flushPendingWrites(ctx);
-
-    const post = this.snapshotRuntimeState();
-    this.history.push({ command: cmd, previous, post });
-    this.future.splice(0);
-    this.worldStateService.persistOverlay();
-
-    return {
-      ...this.buildResponse(),
-      firedReminders: nonEmpty(ctx.firedReminders!),
-      events: this.encodeEvents(ctx.events!),
-      scriptResult: { returnValue },
-    };
+    return this.finish(cmd, previous, ctx, { scriptResult: { returnValue } }, false);
   }
 
-  /** 
+  /**
+   *  The end shared by every command that runs on an EvalContext: the automatic quest pass (unless the caller
+   *  already ran it), fired reminders and queued writes into the world, then the commit and the response.
+   **/
+  private finish(cmd: Command, previous: RuntimeStateSnapshot, ctx: EvalContext, extra: Partial<CommandResponse> = {}, recheck = true): CommandResponse {
+    if (recheck) this.interpreterService.recheckQuestStatuses(ctx);
+    this.worldStateService.addFiredReminders(ctx.firedReminders!);
+    this.flushPendingWrites(ctx);
+    this.commit(cmd, previous);
+    return { ...this.buildResponse(), ...extra, firedReminders: nonEmpty(ctx.firedReminders!), events: this.encodeEvents(ctx.events!) };
+  }
+
+  /** One user action is one history entry: its `post` snapshot, a cleared redo stack, and the overlay on disk. */
+  private commit(cmd: Command, previous: RuntimeStateSnapshot): void {
+    const post = this.snapshotRuntimeState();
+    this.worldStateService.persistOverlay();
+    this.history.push({ command: cmd, previous, post });
+    this.future.splice(0);
+  }
+
+  /**
    *  The one place the interpreter context is built, so every command path gets the same
-   *  capabilities: `trigger` needs `model`, and entity writes need `pendingOverlayWrites` plus a flush 
+   *  capabilities: `trigger` needs `model`, and entity writes need `pendingOverlayWrites` plus a flush
    **/
   private newEvalContext(model: Model, scope: Record<string, unknown>, extras: Partial<EvalContext> = {}): EvalContext {
     const { changeHandlers, triggerHandlers } = this.worldStateService.getHandlerIndex();
@@ -342,7 +315,7 @@ export class CommandService {
     state.runtimeVariables[cmd.variableName] = cmd.newValue;
   }
 
-  /**    
+  /**
    *  If the leaf variable itself doesn't exist yet, that's not an error as long as its parent container does.
    *  ASSIGN_VARIABLE creates it in that case using WorldStateService.setOverlayEntry()
    **/
