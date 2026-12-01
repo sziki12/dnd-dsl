@@ -1,11 +1,11 @@
 import { Body, Controller, Get, Post, Query } from '@nestjs/common';
-import fs from "fs"
 import { basename } from "path"
 import { type FileDto } from "./dto/save-file.dto.js"
 import { FileService } from './file.service.js';
 import { AdventureService } from '../adventure/adventure.service.js';
 import { StateSyncGateway } from '../state-sync/state-sync.gateway.js';
 import { EMPTY_STATE_OVERLAY, type StateOverlayFile } from '../world-state/state-overlay.types.js';
+import { readStateFile } from '../world-state/state-file-store.js';
 import { readMapView, writeMapView, type MapViewEntry } from './map-view-store.js';
 import { readLayout, writeLayout, type Layout } from './layout-store.js';
 
@@ -32,17 +32,15 @@ export class FileController {
 
     @Post('save')
     saveDnDFile(@Body() dto: FileDto): { success: boolean } {
-        const dndFilePath = this.fileService.getWorldFilePath(dto.identifier.adventure, dto.identifier.world, dto.file)
-        fs.writeFileSync(`${dndFilePath}`, dto.content, 'utf-8');
+        this.fileService.writeWorldFile(dto.identifier.adventure, dto.identifier.world, dto.file, dto.content);
         this.stateSyncGateway.broadcastFilesChanged();
         return { success: true };
     }
 
     @Get('load')
     loadDnDFile(@Query('adventure') adventure: string, @Query('world') world: string, @Query('file') file?: string): FileDto {
-        const dndFilePath = this.fileService.getWorldFilePath(adventure, world, file)
-        const fileContent = fs.readFileSync(`${dndFilePath}`, 'utf-8');
-        return { content: fileContent, identifier:{adventure, world}, file: basename(dndFilePath) };
+        const { name, content } = this.fileService.readWorldFile(adventure, world, file);
+        return { content, identifier: { adventure, world }, file: name };
     }
 
     @Post('new')
@@ -95,9 +93,7 @@ export class FileController {
 
     @Get('state/load')
     loadState(@Query('adventure') adventure: string, @Query('world') world: string): StateOverlayFile {
-        const statePath = this.fileService.getStateFilePath(adventure, world);
-        if (!fs.existsSync(statePath)) return EMPTY_STATE_OVERLAY;
-        return JSON.parse(fs.readFileSync(statePath, 'utf-8'));
+        return readStateFile(this.fileService.getStateFilePath(adventure, world)) ?? EMPTY_STATE_OVERLAY;
     }
 
     @Post('state/reset')

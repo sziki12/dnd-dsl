@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { SettingsService } from '../settings/settings.service.js';
-import { addWorldFile, readAdventureFiles, sidecarPath, worldFilePath, worldFiles, type WorldFiles } from '../adventure/adventure-store.js';
+import { addWorldFile, readAdventureFiles, readWorldFile, sidecarPath, worldFiles, writeWorldFile, type WorldFiles } from '../adventure/adventure-store.js';
 
 @Injectable()
 export class FileService {
@@ -21,9 +21,14 @@ export class FileService {
     }
 
     /** One of the world's files by name, or its only file when no name is given. */
-    getWorldFilePath(adventure: string, world: string, file?: string): string
+    readWorldFile(adventure: string, world: string, file?: string): { name: string; content: string }
     {
-        return worldFilePath(this.settingsService.requireSourceFolder(), { adventure, world }, file)
+        return readWorldFile(this.settingsService.requireSourceFolder(), { adventure, world }, file)
+    }
+
+    writeWorldFile(adventure: string, world: string, file: string | undefined, content: string): void
+    {
+        writeWorldFile(this.settingsService.requireSourceFolder(), { adventure, world }, file, content)
     }
 
     /** Adds a file to the world (turning a one-file world into a folder) and returns its name. */

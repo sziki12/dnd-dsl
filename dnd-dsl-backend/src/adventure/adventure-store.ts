@@ -73,6 +73,16 @@ export function worldFilePath(root: string, ref: WorldRef, fileName: string | un
     return found;
 }
 
+/** The text of one of a world's files, with its name. */
+export function readWorldFile(root: string, ref: WorldRef, fileName: string | undefined): { name: string; content: string } {
+    const file = worldFilePath(root, ref, fileName);
+    return { name: path.basename(file), content: fs.readFileSync(file, 'utf-8') };
+}
+
+export function writeWorldFile(root: string, ref: WorldRef, fileName: string | undefined, content: string): void {
+    fs.writeFileSync(worldFilePath(root, ref, fileName), content, 'utf-8');
+}
+
 const worldExists = (root: string, ref: WorldRef) =>
     fs.existsSync(worldFile(root, ref)) || (isFolder(worldFolder(root, ref)) && dndFilesIn(worldFolder(root, ref)).length > 0);
 

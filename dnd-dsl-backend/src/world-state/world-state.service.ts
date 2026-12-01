@@ -15,6 +15,7 @@ import { predefinedFunctionsAsMap } from '../predefined/predefined-functions.js'
 import { buildHandlerIndex, emptyHandlerIndex, type HandlerIndex } from './handler-index.js';
 import { ReminderClock } from './reminder-clock.js';
 import { parseScript, type ScriptParseError } from './script-parser.js';
+import { readStateFile, writeStateFile } from './state-file-store.js';
 import { type StateOverlayFile } from './state-overlay.types.js';
 import * as fs from 'fs';
 import { renderSourceWithState, StateSourceView } from '@dnd-language/evaluation/dnd-dsl-state-source.js';
@@ -103,9 +104,7 @@ export class WorldStateService {
     this._statePath = statePath;
     this._foreign = new Map();
     this._foreignSource = undefined;
-    const overlayFile = statePath && fs.existsSync(statePath)
-      ? (JSON.parse(fs.readFileSync(statePath, 'utf-8')) as StateOverlayFile)
-      : undefined;
+    const overlayFile = statePath ? readStateFile(statePath) : undefined;
     this.applyOverlayFile(overlayFile);
     this._handlers = buildHandlerIndex(model, chain => this.interpreterService.resolveStaticRefChainToStatePath(chain));
     return this._worldState;
@@ -175,7 +174,7 @@ export class WorldStateService {
    */
   persistOverlay(): void {
     if (!this._statePath) return;
-    fs.writeFileSync(this._statePath, JSON.stringify(this.snapshotOverlayFile(), null, 2), 'utf-8');
+    writeStateFile(this._statePath, this.snapshotOverlayFile());
   }
 
   getHandlerIndex(): HandlerIndex {

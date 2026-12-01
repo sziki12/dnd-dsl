@@ -14,6 +14,7 @@ import { FileService } from '../file/file.service.js';
 import { WorldStateService } from '../world-state/world-state.service.js';
 import { CommandService } from '../command/command.service.js';
 import { StateSyncGateway } from '../state-sync/state-sync.gateway.js';
+import { deleteStateFile } from '../world-state/state-file-store.js';
 import type { StateOverlayFile } from '../world-state/state-overlay.types.js';
 import {
     AdventureError, assertName, copyWorld, createWorld, listAdventures, listNamedStates, readNamedState, saveNamedState,
@@ -145,8 +146,7 @@ export class AdventureService implements OnApplicationBootstrap {
 
     /** Deletes the world's saved state; when it is the open world, its state goes back to the declared defaults. */
     resetState(adventure: string, world: string): void {
-        const file = this.fileService.getStateFilePath(adventure, world);
-        if (fs.existsSync(file)) fs.unlinkSync(file);
+        deleteStateFile(this.fileService.getStateFilePath(adventure, world));
         if (!this.loaded || adventure !== this.adventure || world !== this.world) return;
         this.worldStateService.resetOverlay();
         this.commandService.resetHistory();
