@@ -133,6 +133,8 @@ export function useScriptEditor(
           fontSize: 13,
           tabSize: 2,
           scrollBeyondLastLine: false,
+          // The run log beside the editor opens and closes, which resizes it without a window resize.
+          automaticLayout: true,
         },
       });
       appRef.current = app;

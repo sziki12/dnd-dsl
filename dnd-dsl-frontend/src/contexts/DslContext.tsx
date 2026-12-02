@@ -5,6 +5,7 @@ import type { SerializedAstNode, SerializedModel, SerializedRef } from '@dnd-lan
 import { parseReferenceFromSerializedModel } from '@dnd-language/evaluation/dnd-dsl-reference';
 import type { FiredReminder } from '@dnd-language/evaluation/dnd-dsl-reminders';
 import { useStateSync } from '../common/useStateSync';
+import { useRunLog } from '../common/useRunLog';
 
 type DslContext = {
   world: string;
@@ -35,6 +36,8 @@ type DslContext = {
   isController: boolean;
   controllerName: string | null;
   claimControl: () => void;
+  /** What has run this session, from every page connected to the server. */
+  runLog: ReturnType<typeof useRunLog>;
 };
 
 export type ScriptRunResult = {
@@ -106,6 +109,8 @@ export function DslContextNode({ children }: { children: React.ReactNode }) {
     setWorldState(responseJson?.World ? responseJson : undefined);
   };
 
+  const runLog = useRunLog();
+
   const applyCommandResponse = (res: CommandResponse) => {
     setWorldState(res.worldState);
     setCanUndo(res.canUndo);
@@ -132,6 +137,7 @@ export function DslContextNode({ children }: { children: React.ReactNode }) {
     setWorld(nextWorld);
     setFiredReminders([]);
     setCommandError(null);
+    runLog.clear();
   };
 
   // A new source folder leaves no world open: the pages wait for one to be chosen from it.
@@ -145,6 +151,7 @@ export function DslContextNode({ children }: { children: React.ReactNode }) {
     setCanRedo(false);
     setFiredReminders([]);
     setCommandError(null);
+    runLog.clear();
   };
 
   // After a dropped connection: follow the folder and the world the server has now. A server that lost its world
@@ -169,7 +176,10 @@ export function DslContextNode({ children }: { children: React.ReactNode }) {
 
   // Live sync across every open page/tab/device: applyCommandResponse handles a broadcast from another page exactly like
   // one from this page's own request; catchUp handles anything missed while this page was disconnected.
-  const { isController, controllerName, claimControl, clientId } = useStateSync(applyCommandResponse, catchUp, adoptWorld, adoptSourceFolder, () => setFilesVersion(version => version + 1));
+  const { isController, controllerName, claimControl, clientId } = useStateSync(
+    // The server broadcasts to the sender too, so recording only here lists each run once.
+    response => { applyCommandResponse(response); runLog.record(response); },
+    catchUp, adoptWorld, adoptSourceFolder, () => setFilesVersion(version => version + 1));
 
   // A rejected command (HTTP 400) carries `{ message }` instead of a CommandResponse. Applying it would
   // replace the world state with undefined and blank every page, so it is shown as an error instead
@@ -267,6 +277,7 @@ export function DslContextNode({ children }: { children: React.ReactNode }) {
       firedReminders, clearFiredReminder,
       commandError, clearCommandError,
       isController, controllerName, claimControl,
+      runLog,
     }}>
       {children}
     </DslContext.Provider>

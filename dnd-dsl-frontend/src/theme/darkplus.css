@@ -83,6 +83,8 @@
   flex-direction: column;
   align-items: center;
   padding-top: 4px;
+  height: 100%;
+  box-sizing: border-box;
 }
 
 .shell-sidebar {
@@ -94,6 +96,8 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  height: 100%;
+  box-sizing: border-box;
 }
 
 .shell-statusbar {
@@ -222,32 +226,82 @@
 .status-badge.status-completed { color: var(--ok); border-color: var(--ok); }
 .status-badge.status-failed { color: var(--error); border-color: var(--error); }
 
+/* Equal side columns keep the search in the true middle of the header, whatever the tabs take. */
+.pane-hd.with-search { display: grid; grid-template-columns: 1fr minmax(0, 720px) 1fr; gap: 8px; height: 44px; }
 .filter-input {
-  margin-left: auto;
-  width: 220px;
-  padding: 2px 8px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 5px 12px;
   background: var(--bg-input);
-  color: var(--fg-primary);
-  border: 1px solid var(--bd-soft);
-  border-radius: 3px;
+  color: var(--fg-bright);
+  border: 1px solid var(--fg-muted);
+  border-radius: 4px;
   font-family: var(--font-ui);
-  font-size: 12px;
+  font-size: 13px;
 }
+.filter-input::placeholder { color: var(--fg-secondary); }
+.filter-input:hover { border-color: var(--accent); }
 .filter-input:focus { outline: 1px solid var(--accent); border-color: var(--accent); }
 
 .back-link { margin-left: auto; font-size: 12px; font-family: var(--font-ui); }
 
-.event-row {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 16px;
-  border-bottom: 1px solid var(--bd-soft);
+.event-column { max-width: 720px; margin: 0 auto; padding: 16px 8px; box-sizing: content-box; }
+.event-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 14px 16px;
+  background: var(--bg-sidebar);
+  border: 1px solid var(--bd-soft);
+  border-radius: 6px;
+  font-family: var(--font-ui);
+}
+.event-card:hover { border-color: var(--bd-strong); }
+.event-card .entity-link { font-family: var(--font-mono); font-size: 16px; }
+.event-card h1 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: normal; color: var(--fg-bright); font-family: var(--font-ui); }
+.event-card .desc { margin: 6px 0 0; font-size: 13px; line-height: 1.5; color: var(--fg-primary); }
+.events-page { display: flex; height: 100%; background: var(--bg-editor); color: var(--fg-primary); }
+.events-main { flex: 1; min-width: 0; overflow: auto; }
+.event-column.grid { max-width: none; padding: 16px; box-sizing: border-box; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 12px; }
+.event-column.grid .event-card { margin-bottom: 0; }
+.view-controls { display: flex; justify-content: flex-end; gap: 4px; margin-left: 8px; }
+.view-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  background: transparent;
+  color: var(--fg-secondary);
+  border: 1px solid var(--bd-soft);
+  border-radius: 4px;
   font-family: var(--font-ui);
   font-size: 12px;
+  cursor: pointer;
 }
-.event-row .entity-link { font-family: var(--font-mono); font-size: 13px; }
-.event-row .desc { color: var(--fg-secondary); }
+.view-btn:hover { background: var(--bg-hover); }
+.view-btn[aria-pressed="true"] { color: var(--fg-bright); border-color: var(--accent); }
+.view-btn .cnt { background: var(--accent); color: var(--fg-bright); font-family: var(--font-mono); font-size: 10px; padding: 1px 5px; border-radius: 8px; }
+.run-log { width: 360px; flex-shrink: 0; display: flex; flex-direction: column; border-left: 1px solid var(--bd-soft); }
+.run-log-body { flex: 1; min-height: 0; overflow: auto; padding: 8px; }
+.run-log-entry { margin-bottom: 8px; }
+.run-log-time { margin-bottom: 2px; color: var(--fg-secondary); font-family: var(--font-ui); font-size: 11px; }
+.trigger-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 14px;
+  background: var(--accent);
+  color: var(--fg-bright);
+  border: 0;
+  border-radius: 4px;
+  font-family: var(--font-ui);
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.trigger-btn:hover { background: var(--accent-hover); }
+.trigger-btn:disabled { opacity: .5; cursor: default; }
 
 .detail-section { padding: 10px 16px; font-family: var(--font-ui); font-size: 12.5px; }
 .detail-section h2 {

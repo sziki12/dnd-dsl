@@ -859,7 +859,7 @@ export class LangiumInterpreterService {
         this.dispatchChangeHandlers(ctx, path, before, value);
     }
 
-        private dispatchChangeHandlers(ctx: EvalContext, path: StatePath, before: unknown, after: unknown): void {
+    private dispatchChangeHandlers(ctx: EvalContext, path: StatePath, before: unknown, after: unknown): void {
         const handlers = ctx.changeHandlers?.get(encodeStatePath(path));
         if (!handlers?.length) return;
         for (const block of handlers) {
