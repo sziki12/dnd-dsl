@@ -85,6 +85,8 @@
   padding-top: 4px;
   height: 100%;
   box-sizing: border-box;
+  overflow-y: auto;
+  scrollbar-width: none;
 }
 
 .shell-sidebar {
@@ -109,6 +111,20 @@
   display: flex;
   align-items: stretch;
   user-select: none;
+}
+
+.status-items {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: none;
+}
+
+/* The title bar names the same place, and the buttons need the room. */
+@media (max-width: 1023px) {
+  .status-where { display: none !important; }
 }
 
 /* ── LocationView pane chrome (Variables/NPCs, Map/Tree) ─────────── */

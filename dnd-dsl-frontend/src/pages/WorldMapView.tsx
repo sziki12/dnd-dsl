@@ -54,9 +54,9 @@ const WorldMapView = () => {
   );
 
   return (
-    <div className="h-full w-full flex flex-col lg:flex-row" style={{ background: 'var(--bg-editor)', color: 'var(--fg-primary)' }}>
+    <div className="h-full w-full flex flex-col lg:flex-row short:flex-row" style={{ background: 'var(--bg-editor)', color: 'var(--fg-primary)' }}>
       {/* Left pane: the world's own variables */}
-      <div className="flex-1 flex flex-col min-w-75 max-w-full" style={{ borderRight: '1px solid var(--bd-divider)', minHeight: 0 }}>
+      <div className="flex-1 flex flex-col min-w-75 short:min-w-0 max-w-full" style={{ borderRight: '1px solid var(--bd-divider)', minHeight: 0 }}>
         <div className="pane-hd">
           <div className="pane-tabs">
             <button className="pane-tab active">
@@ -81,7 +81,7 @@ const WorldMapView = () => {
       </div>
 
       {/* Right pane: the map */}
-      <div className="flex-1 flex flex-col min-w-75 max-w-full" style={{ minHeight: 0 }}>
+      <div className="flex-1 flex flex-col min-w-75 short:min-w-0 max-w-full" style={{ minHeight: 0 }}>
         <div className="pane-hd">
           <div className="pane-tabs">
             <button className="pane-tab active">
