@@ -10,6 +10,7 @@ import { BaseLanguageClient } from 'vscode-languageclient';
 import { Uri } from 'vscode';
 import tmGrammarUrl from './dnd-language/extension/syntaxes/dnd-dsl.tmLanguage.json?url';
 import { kindTokenRules, withKindScopes } from './common/kind-colors';
+import { BackendURL } from './contexts/BackendContext';
 
 const GRAMMAR_PATH = './syntaxes/dnd-dsl.tmLanguage.json';
 
@@ -109,7 +110,7 @@ const languageClientConfig: LanguageClientConfig = {
     connection: {
         options: {
             $type: 'WebSocketUrl',
-            url: 'ws://localhost:3000/ls',
+            url: `${BackendURL.replace(/^http/, 'ws')}/ls`,
             startOptions: {
                 onCall: (languageClient?: BaseLanguageClient) => {
                     console.log(`Language: ${languageClient?.name}, Running: ${languageClient?.isRunning()}`);
