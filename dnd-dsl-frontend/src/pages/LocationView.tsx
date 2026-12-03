@@ -22,6 +22,8 @@ import { buildLocationGraph } from './map-graph';
 import { useMapViewSettings } from './useMapViewSettings';
 import { useMapImage } from './useMapImage';
 import { collectExitTags } from './exit-tags';
+import FullScreenButton from '../common/FullScreenButton';
+import { useFullScreen } from '../common/useFullScreen';
 
 const LocationView = () => {
   const names = useLocationRoute()
@@ -44,6 +46,7 @@ const LocationView = () => {
   const resolve = useReferenceResolver()
   const graph = useStableGraph(useMemo(() => (locationData && index ? buildLocationGraph(locationData, resolve, index) : undefined), [locationData, index, resolve]))
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [fullScreen, toggleFullScreen] = useFullScreen()
 
   // What the doc panel below the tree currently shows - `path` is a dot-joined name
   // path (unique across nesting depth, stable across worldState updates, since it's
@@ -223,7 +226,7 @@ const LocationView = () => {
       </div>
 
       {/* Right pane: Map / Tree */}
-      <div className="flex-1 flex flex-col min-w-75 short:min-w-0 max-w-full" style={{ minHeight: 0 }}>
+      <div className={'flex-1 flex flex-col min-w-75 short:min-w-0 max-w-full' + (fullScreen ? ' map-fullscreen' : '')} style={{ minHeight: 0 }}>
         <div className="pane-hd">
           <div className="pane-tabs">
             <button className={"pane-tab " + (viewMode === 'map' ? 'active' : '')} onClick={() => setViewMode('map')}>
@@ -233,14 +236,14 @@ const LocationView = () => {
               <AccountTreeOutlinedIcon style={{ fontSize: 13 }} /> Tree
             </button>
           </div>
+          <FullScreenButton on={fullScreen} onToggle={toggleFullScreen} />
           <button
             type="button"
             className={"pane-tab " + (settingsOpen ? 'active' : '')}
-            style={{ marginLeft: 'auto' }}
             title="Map settings"
             onClick={() => setSettingsOpen(open => !open)}
           >
-            <TuneOutlinedIcon style={{ fontSize: 14 }} /> Customize
+            <TuneOutlinedIcon style={{ fontSize: 14 }} /> <span className="short:hidden">Customize</span>
           </button>
         </div>
 
