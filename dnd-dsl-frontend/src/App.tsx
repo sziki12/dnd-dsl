@@ -32,7 +32,7 @@ function Contact() {
 
 function createRoute({path, element, }:{path:string, element:JSX.Element})
 {
-  return  <Route path={path} element={<PageWrapper><Suspense fallback={null}>{element}</Suspense></PageWrapper>}  />
+  return  <Route path={path} element={<PageWrapper><Suspense fallback={<div role="status" className="npc-stub">Loading...</div>}>{element}</Suspense></PageWrapper>}  />
 }
 
 function App() {
