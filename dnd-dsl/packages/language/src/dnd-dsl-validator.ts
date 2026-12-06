@@ -721,7 +721,8 @@ export class DndDslValidator {
         const chain = item.$container as RefChain;
         const user = chain.$container;
         if (AstUtils.getContainerOfType(item, isWorld)?.name === item.world) {
-            accept('error', `That is this world: write 'world' instead of 'world "${item.world}"'.`, { node: item, property: 'world' });
+            const instead = item.kind ? `${item.kind} "${item.name}"` : `world -> "${[item.name, ...item.steps].join('" -> "')}"`;
+            accept('error', `That is this world: write ${instead}.`, { node: item, property: 'world' });
         } else if ((user?.$type === 'SetStatement' && (user as SetStatement).target === chain) || (isChangeOccurrence(user) && user.target === chain)) {
             accept('error', `Another world can only be read for now, not changed or watched.`, { node: item });
         } else if (this.isInsideEntityVariable(item)) {

@@ -114,6 +114,14 @@ export function childSlot(ref: AstNode, property?: string, index?: number): Chil
     return undefined;
 }
 
+/** The first name of a path from the top of the world (`world -> "A"`, `exit ... to world -> "A"`): a top-level location. */
+export function isRootName(ref: AstNode, property?: string, index?: number): boolean
+{
+    if (isLocationExit(ref))
+        return ref.isRooted && ((property === "via" && index === 0) || (property === "exit" && ref.via.length === 0));
+    return isLocationRef(ref) && isLocationRefItem(ref.$container) && ref.$container.isRooted;
+}
+
 /** A `for` source that ends in a collection field itself, not in one item of it. */
 function isIteratedCollection(source: RefChain): boolean {
     const last = lastChainSegment(source);
@@ -177,6 +185,12 @@ export class DndScopeProvider extends DefaultScopeProvider
 
         const stepScope = this.getStepScope(context);
         if (stepScope) return stepScope;
+
+        if (isRootName(context.container, context.property, context.index))
+        {
+            return new StreamScope(this.worldElements("Location", context.container)
+                .filter(description => isWorld(description.node?.$container)));
+        }
 
         // `StateName::Value` - the value half is scoped to that state's own members.
         // StateValueDecl nodes are only visible inside their State declaration by

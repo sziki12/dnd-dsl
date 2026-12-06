@@ -9,7 +9,7 @@ import { currentPartyMemberPath, currentPartyNode, entityNameOf, hasVariableEnd,
 import { EvalContext, LoopEntityHandle, MAX_CASCADE_DEPTH, ReturnSignal, RuntimeScope, cascadeDepth, isLoopEntityHandle, makeEntityHandle, warn } from './eval-context.js';
 export type { EvalContext, InterpreterEvent } from './eval-context.js';
 import { predefinedFunctionsAsMap } from '../predefined/predefined-functions';
-import { foreignPath } from '@dnd-language/evaluation/dnd-dsl-foreign.js';
+import { foreignEntityText, foreignPath } from '@dnd-language/evaluation/dnd-dsl-foreign.js';
 import { currentPartyPath, isHiddenVariable } from '@dnd-language/evaluation/dnd-dsl-party.js';
 import { chainHead, encodeStatePath, nodeToStatePath, parentOwningObject, statePathToNode, unwrapExpression, type ChainHead, type OwningObject, type StatePath } from '@dnd-language/evaluation/dnd-dsl-state-path.js';
 import { getPredefinedSignature } from '@dnd-language/evaluation/dnd-dsl-predefined-signatures.js';
@@ -345,9 +345,9 @@ export class LangiumInterpreterService {
         if ('problem' in read) throw new Error(read.problem);
 
         const members = chain.rest.map(item => item.val.val.$refText);
-        const path = foreignPath(head.kind, head.name, members);
+        const path = foreignPath(head, members);
         if (!statePathToNode(read.served as unknown as Model, path)) {
-            throw new Error(`The ${head.kind} "${head.name}" of world "${head.world}" has no variable ${members.join(' . ')}.`);
+            throw new Error(`The ${foreignEntityText(head)} of world "${head.world}" has no variable ${members.join(' . ')}.`);
         }
         return readPersistentValue(read.served, path);
     }

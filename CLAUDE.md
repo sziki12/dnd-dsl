@@ -110,7 +110,13 @@ equal `.dnd` files, see the multi-file note below) and its `<world>.state.json` 
   interpreter reads through `ctx.foreign` (`readForeign`, built on `readPersistentValue`); the snapshot is as of this world's
   load and one level deep. Read-only: the validator refuses writing, `on change`, and reading inside a variable's value
   (the pages evaluate those from the served state, which holds this world only); reads work in functions, events, handlers,
-  scripts and quest conditions. Collections and sublocation steps of another world are not readable yet.
+  scripts and quest conditions. A location of another world is a path from its top, `world "Other" -> "A" -> "B" . Var`
+  (the other kinds keep `. npc "Ann"`; there is no `. location`), and an exit's target is written the same way.
+  Collections of another world are not readable yet.
+- `world -> "A" -> "B"` is the same path in this world (`LocationRefItem.isRooted`, `LocationExit.isRooted`): its first
+  name links only among the top-level locations (`isRootName` in `scope-provider.ts`), so it reaches a top-level location
+  that a nearer sublocation of the same name hides from `location "A"`. Everything past the parser sees a plain
+  `LocationRefItem`.
 - Every quest and objective has a built-in `let Status` variable, added to the parsed model right after
   each parse by `builtin-status.ts` (a parser wrapper in `dnd-dsl-module.ts`); its rules live in
   `evaluation/dnd-dsl-status.ts`. It is a normal variable for linking, `set` and `on change`, so code

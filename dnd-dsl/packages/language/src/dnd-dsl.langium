@@ -82,11 +82,12 @@ Location:
     ('sublocations' sublocations+=Location* 'end')?;
 // `to "Dungeon 2" -> "Entrance"`: the names in front say which location the target is a child of, for a name that more
 // than one location has. `exit` stays the one cross-reference to the target, so everything that reads an exit is unchanged.
+// `to world -> "Dungeon 1" -> "Entrance"` is the path from the top of this world: its first name is a top-level location.
 // `to world "Underdark" -> "Dungeon 1" -> "Entrance"` leads into another world of the adventure: the names are not
 // cross-references (that world is not loaded here), the server checks them against it when this world loads.
 LocationExit:
     'exit' name=STRING 'to' (
-          ((via+=[Location:STRING] '->')* exit=[Location:STRING])
+          ((isRooted?='world' '->')? (via+=[Location:STRING] '->')* exit=[Location:STRING])
         | ('world' foreignWorld=STRING ('->' foreignPath+=STRING)+)
     ) identifiers+=Identifier*;
 LocationEntry:
@@ -364,8 +365,10 @@ RefChainHead infers RefChainStart:
 VariableRefItem:
     val=VariableRef;
 
+// `world -> "A" -> "B"` is the path from the top, as another world's (`world "Other" -> "A" -> "B"`): A is a top-level
+// location of this world, also where a sublocation of that name would be the one `location "A"` means.
 LocationRefItem:
-    isLocation='location' val=LocationRef;
+    (isLocation='location' | isRooted?='world' '->') val=LocationRef;
 QuestRefItem:
     isQuest='quest' val=QuestRef;
 // An objective name only has to be unique within its quest, so `objective "X"` names one on its own only while no other
@@ -400,11 +403,13 @@ RelationEndKind returns string:
     'npc' | 'faction';
 // `world "Underdark" . npc "Ann" . Gold`: a variable of an entity in another world of the adventure, to be read, never
 // written. The bare `world` is this world, told apart by the string after it (so a bare `world` must not be followed by
-// a string). The names are checked against that world when this one loads, not by the linker.
+// a string or `->`). The names are checked against that world when this one loads, not by the linker.
+// A location is a path from the top, as an exit writes it: `world "Underdark" -> "Dungeon 1" -> "Entrance" . Torches`
+// (no `kind` means a location).
 ForeignRefItem:
-    isForeign='world' world=STRING '.' kind=ForeignKind name=STRING;
+    isForeign='world' world=STRING (('.' kind=ForeignKind name=STRING) | ('->' name=STRING ('->' steps+=STRING)*));
 ForeignKind returns string:
-    'location' | 'npc' | 'quest' | 'faction' | 'party';
+    'npc' | 'quest' | 'faction' | 'party';
 // Only one World per document, so a bare keyword is enough - no cross-reference to
 // resolve. Exists so `world . npcs` etc. can be written as a CollectionRef head.
 WorldRefItem:

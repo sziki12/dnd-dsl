@@ -13,6 +13,8 @@ const STEP_SLOT = /\b(location|quest)[ \t]+"([^"\n]*)"((?:[ \t]*(?:->|\.[ \t]*(?
 const ENTRY_SLOT = /(?:^|[^\w"])entry[ \t]+("?)([^"\n]*)$/;
 /** `exit "Back" to "A" -> "`: the names of the path already written, whether the next one has its quote yet, and what is typed of it. */
 const EXIT_SLOT = /\bexit[ \t]+"[^"\n]*"[ \t]+to[ \t]+((?:"[^"\n]*"[ \t]*->[ \t]*)*)("?)([^"\n]*)$/;
+/** `world -> "A" -> "`, read or exit target: a path from the top of the world. */
+const ROOT_SLOT = /\bworld[ \t]*->[ \t]*((?:"[^"\n]*"[ \t]*->[ \t]*)*)("?)([^"\n]*)$/;
 
 /**
  * Only the children a step, `entry` or exit target may name. Undefined when the cursor is in no such slot, so the general
@@ -20,7 +22,21 @@ const EXIT_SLOT = /\bexit[ \t]+"[^"\n]*"[ \t]+to[ \t]+((?:"[^"\n]*"[ \t]*->[ \t]
  * no closing quote yet.
  */
 export function childNameCompletions(ctx: SlotContext): CompletionItem[] | undefined {
-    return stepNames(ctx) ?? entryNames(ctx) ?? exitNames(ctx);
+    return rootNames(ctx) ?? stepNames(ctx) ?? entryNames(ctx) ?? exitNames(ctx);
+}
+
+/** After `world ->` the top-level locations, after `world -> "A" ->` the sublocations of A. */
+function rootNames(ctx: SlotContext): CompletionItem[] | undefined {
+    const root = ROOT_SLOT.exec(ctx.line);
+    if (!root) return undefined;
+    const [, earlier, quote, partial] = root;
+    const topLevel = ctx.names.worldElements(ObjectKind.Location, ctx.document)
+        .map(description => ctx.names.nodeOf(description))
+        .filter((node): node is Location => isLocation(node) && !isLocation(node.$container));
+    const path = Array.from(earlier.matchAll(/"([^"\n]*)"/g), match => match[1]);
+    let children: Location[] = topLevel;
+    for (const name of path) children = children.find(l => l.name === name)?.sublocations ?? [];
+    return ctx.nameItems(partial, quote === '"', ObjectKind.Location, [...new Set(children.map(l => l.name))]);
 }
 
 /** After `location "A" ->` / `. sublocations` the sublocations of A, after `quest "Q" ->` / `. objectives` the objectives of Q. */
