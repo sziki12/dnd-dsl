@@ -2,7 +2,8 @@ import { isLocation, isFaction, isParty, isRelation, isNpc, isObjectDeclaration,
 import { encodeStatePath, statePathToNode, type StatePath } from '@dnd-language/evaluation/dnd-dsl-state-path.js';
 import { buildVariablesRecord, evaluateSerializedExpression } from '@dnd-language/evaluation/dnd-dsl-value-evaluator.js';
 import type { SerializedModel } from '@dnd-language/evaluation/dnd-dsl-serialized-types.js';
-import { EvalContext } from './eval-context.js';
+import type { AstNode } from 'langium';
+import { EvalContext, warn } from './eval-context.js';
 
 /** A persistent read that sees this run's own not-yet-flushed writes: the newest
  *  pending write to exactly this path wins, else the served state is read. Without
@@ -17,7 +18,7 @@ export function readPath(ctx: EvalContext, path: StatePath): any {
             if (encodeStatePath(pending[i].path) === key) return structuredClone(pending[i].value);
         }
     }
-    const value = readPersistentValue(ctx.worldState, path);
+    const value = readPersistentValue(ctx.worldState, path, reason => warnComputed(ctx, path, reason));
     const isEntity = path[path.length - 1]?.kind !== 'variable';
     if (!pending?.length || !isEntity || value === null || typeof value !== 'object' || Array.isArray(value)) return value;
     return overlayPendingOnto(structuredClone(value), path, pending);
@@ -44,11 +45,17 @@ export function overlayPendingOnto(record: Record<string, any>, entityPath: Stat
 /** Reads the current (overlay-applied) value a persistent StatePath addresses, from
  *  the served worldState JSON - never the live AST, whose VariableDeclaration.value
  *  nodes are never touched post-parse (see WorldStateService.spliceOverlayValue). */
-export function readPersistentValue(worldState: SerializedModel, path: StatePath): any {
+export function readPersistentValue(worldState: SerializedModel, path: StatePath, onUndefined?: (reason: string) => void): any {
     const node = statePathToNode(worldState as unknown as Model, path) as any;
     if (!node) return undefined; // renamed/removed since linking - soft-fail
     if (isLocation(node) || isObjectDeclaration(node) || isNpc(node) || isFaction(node) || isParty(node) || isRelation(node) || isQuest(node) || isObjective(node) || isWorld(node)) {
         return buildVariablesRecord(worldState, node.variables as any);
     }
-    return evaluateSerializedExpression(worldState, node.value);
+    return evaluateSerializedExpression(worldState, node.value, { onUndefined });
+}
+
+/** A computed variable is evaluated off the served state, which has no positions: the warning points at its declaration. */
+function warnComputed(ctx: EvalContext, path: StatePath, reason: string): void {
+    const declaration = ctx.model ? statePathToNode(ctx.model, path) as { value?: AstNode } | undefined : undefined;
+    if (declaration?.value) warn(ctx, declaration.value, reason);
 }

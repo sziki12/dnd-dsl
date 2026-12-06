@@ -17,7 +17,8 @@ export type InterpreterEvent =
     | { kind: 'print'; value: unknown; depth: number }
     | { kind: 'write'; path: StatePath; value: unknown; depth: number }
     | { kind: 'trigger'; eventName: string; depth: number }
-    | { kind: 'handler'; label: string; depth: number };
+    | { kind: 'handler'; label: string; depth: number }
+    | { kind: 'warning'; message: string; expression: string; at?: string; depth: number };
 
 /**
  * `worldState` is the current, overlay-applied JSON world state (WorldStateService.getWorldState()), used to resolve persistent RefChain-s
@@ -48,6 +49,14 @@ export type EvalContext = {
     parentEntity?: OwningObject;
     /** The other worlds of the adventure this world reads. */
     foreign?: ForeignWorlds;
+    /** `file:line` (or `script:line`) of a node, for warnings. */
+    locate?: (node: AstNode) => string | undefined;
+    /** The nodes that already warned during this command. */
+    warnedNodes?: Set<AstNode>;
+    /** Set while the automatic quest pass runs; it runs after every command. */
+    questRecheck?: boolean;
+    /** The quest pass's warnings already shown since the world loaded, so a broken condition is reported once. */
+    knownRecheckWarnings?: Set<string>;
 };
 
 export class ReturnSignal {
@@ -80,6 +89,19 @@ export function isLoopEntityHandle(value: unknown): value is LoopEntityHandle {
  **/
 export function cascadeDepth(ctx: EvalContext): number {
     return (ctx.triggeredEvents?.size ?? 0) + (ctx.handlerDepth ?? 0);
+}
+
+/** Records that `node` gave nothing although its operands are values; once per node per command. */
+export function warn(ctx: EvalContext, node: AstNode, message: string): void {
+    if (!ctx.events || ctx.warnedNodes?.has(node)) return;
+    ctx.warnedNodes?.add(node);
+    const at = ctx.locate?.(node);
+    if (ctx.questRecheck && ctx.knownRecheckWarnings) {
+        const key = `${at}|${message}`;
+        if (ctx.knownRecheckWarnings.has(key)) return;
+        ctx.knownRecheckWarnings.add(key);
+    }
+    ctx.events.push({ kind: 'warning', message, expression: node.$cstNode?.text ?? '', at, depth: cascadeDepth(ctx) });
 }
 
 export function makeEntityHandle(node: AstNode): LoopEntityHandle | undefined {

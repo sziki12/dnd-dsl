@@ -6,7 +6,7 @@ import { describeEntity, describeItem, indexInto } from './item-access.js';
 import { readPath, readPersistentValue } from './entity-reads.js';
 import { statusKindOf, statusOf, statusOwner, statusPathOf } from './status-access.js';
 import { currentPartyMemberPath, currentPartyNode, entityNameOf, hasVariableEnd, isCurrentPartyPointer, namedParty, readCurrentParty, relationExists, relationFactPath, relationMatches } from './entity-queries.js';
-import { EvalContext, LoopEntityHandle, MAX_CASCADE_DEPTH, ReturnSignal, RuntimeScope, cascadeDepth, isLoopEntityHandle, makeEntityHandle } from './eval-context.js';
+import { EvalContext, LoopEntityHandle, MAX_CASCADE_DEPTH, ReturnSignal, RuntimeScope, cascadeDepth, isLoopEntityHandle, makeEntityHandle, warn } from './eval-context.js';
 export type { EvalContext, InterpreterEvent } from './eval-context.js';
 import { predefinedFunctionsAsMap } from '../predefined/predefined-functions';
 import { foreignPath } from '@dnd-language/evaluation/dnd-dsl-foreign.js';
@@ -14,7 +14,7 @@ import { currentPartyPath, isHiddenVariable } from '@dnd-language/evaluation/dnd
 import { chainHead, encodeStatePath, nodeToStatePath, parentOwningObject, statePathToNode, unwrapExpression, type ChainHead, type OwningObject, type StatePath } from '@dnd-language/evaluation/dnd-dsl-state-path.js';
 import { getPredefinedSignature } from '@dnd-language/evaluation/dnd-dsl-predefined-signatures.js';
 import { durationToRounds } from '@dnd-language/evaluation/dnd-dsl-clock.js';
-import { applyArithmetic, applyComparison, applyLogical, applyMinus, applyNot, negatableBool, replaceAtIndexes, signedInt } from '@dnd-language/evaluation/dnd-dsl-expression-operations.js';
+import { applyArithmetic, applyComparison, applyLogical, applyMinus, applyNot, minusUndefinedReason, negatableBool, replaceAtIndexes, signedInt, undefinedReason } from '@dnd-language/evaluation/dnd-dsl-expression-operations.js';
 import { computeRemindBodyLocator, type FiredReminder } from '@dnd-language/evaluation/dnd-dsl-reminders.js';
 import { assertValidStatusWrite, statusBlockFor, statusExpressionHolds, statusTransition, type StatusAction, type StatusBlock } from '@dnd-language/evaluation/dnd-dsl-status.js';
 
@@ -43,22 +43,18 @@ export class LangiumInterpreterService {
             return applyNot(this.evaluateExpression(ctx, expression.exp));
         }
         if (isMinusExpression(expression)) {
-            return applyMinus(this.evaluateExpression(ctx, expression.exp));
+            const value = this.evaluateExpression(ctx, expression.exp);
+            return this.reported(ctx, expression, applyMinus(value), () => minusUndefinedReason(value));
         }
         if (isIntExpression(expression)) {
-            return applyArithmetic(
-                expression.operator,
-                this.evaluateExpression(ctx, expression.left),
-                this.evaluateExpression(ctx, expression.right),
-            );
+            const left = this.evaluateExpression(ctx, expression.left);
+            const right = this.evaluateExpression(ctx, expression.right);
+            return this.reported(ctx, expression, applyArithmetic(expression.operator, left, right), () => undefinedReason(expression.operator, left, right));
         }
         if (isIntToBoolExpression(expression)) {
-            return applyComparison(
-                expression.operator,
-                this.evaluateExpression(ctx, expression.left),
-                this.evaluateExpression(ctx, expression.right),
-                expression.negated,
-            );
+            const left = this.evaluateExpression(ctx, expression.left);
+            const right = this.evaluateExpression(ctx, expression.right);
+            return this.reported(ctx, expression, applyComparison(expression.operator, left, right, expression.negated), () => undefinedReason(expression.operator, left, right));
         }
         if (isBoolExpression(expression)) {
             return applyLogical(
@@ -73,6 +69,15 @@ export class LangiumInterpreterService {
         }
 
         throw new Error(`Unhandled expression type: ${expression.$type}`);
+    }
+
+    /** Passes `value` on, warning first when it is nothing for a reason the operator can name. */
+    private reported(ctx: EvalContext, node: AstNode, value: any, reason: () => string | undefined): any {
+        if (value === undefined) {
+            const why = reason();
+            if (why) warn(ctx, node, why);
+        }
+        return value;
     }
 
     /** 
@@ -657,7 +662,12 @@ export class LangiumInterpreterService {
         const quests = ctx.model?.World?.quests;
         if (!quests?.length) return;
         const maxPasses = quests.reduce((total, quest) => total + 1 + quest.objectives.length, 1);
-        for (let pass = 0; pass < maxPasses && this.recheckPass(ctx, quests); pass++) { /* until stable */ }
+        ctx.questRecheck = true;
+        try {
+            for (let pass = 0; pass < maxPasses && this.recheckPass(ctx, quests); pass++) { /* until stable */ }
+        } finally {
+            ctx.questRecheck = false;
+        }
     }
 
     private recheckPass(ctx: EvalContext, quests: Quest[]): boolean {

@@ -18,10 +18,10 @@ const HEADER_LINE = /^\s*reference\s+world\b.*$/m;
  *  history sidebar. Empty string when there's nothing to summarize. */
 function summarizeEvents(events?: ScriptEvent[]): string {
   if (!events?.length) return '';
-  const counts = { print: 0, write: 0, trigger: 0, handler: 0 };
+  const counts = { print: 0, write: 0, trigger: 0, handler: 0, warning: 0 };
   for (const e of events) counts[e.kind]++;
   const plural = (n: number, label: string) => `${n} ${label}${n === 1 ? '' : 's'}`;
-  return (['print', 'write', 'trigger', 'handler'] as const)
+  return (['print', 'write', 'trigger', 'handler', 'warning'] as const)
     .filter(kind => counts[kind] > 0)
     .map(kind => plural(counts[kind], kind))
     .join(' · ');

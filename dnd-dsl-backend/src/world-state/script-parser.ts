@@ -12,6 +12,15 @@ export type ScriptParseError = { message: string; line: number };
  * Diagnostics are returned, not thrown, with line numbers relative to the source text.
  * A script without a header is likely called from an event; the header is added for it.
  */
+/** The root of a parsed script and how many lines were added before the DM's text (the header). */
+const scriptLineOffsets = new WeakMap<object, number>();
+
+/** The line a script node is on in the DM's text (1-based), or undefined when the root is not a script. */
+export function scriptLine(root: object, documentLine: number): number | undefined {
+  const offset = scriptLineOffsets.get(root);
+  return offset === undefined ? undefined : documentLine - offset;
+}
+
 export async function parseScript(
   worldName: string,
   worldSource: string,
@@ -43,6 +52,7 @@ export async function parseScript(
     errors.push({ message: d.message, line: Math.max(0, d.range.start.line - addedLines) });
   }
 
+  scriptLineOffsets.set(scriptDoc.parseResult.value, addedLines);
   const scriptWorld = (scriptDoc.parseResult.value as Model).World;
   if (scriptWorld && !scriptWorld.isReference) {
     errors.push({ message: 'A script must start with `reference world "<name>"`.', line: 0 });

@@ -10,11 +10,15 @@ function gameTime(rounds: number): string {
 
 /** Shows or hides the panel; while hidden it counts what has not been read. */
 export function LogToggle({ shown, onToggle }: { shown: boolean; onToggle: () => void }) {
-  const { runLog: { unread } } = useContext(DslContext);
+  const { runLog: { unread, unreadWarnings } } = useContext(DslContext);
   return (
     <button type="button" className="view-btn" aria-pressed={shown} onClick={onToggle}>
       Log
-      {!shown && unread > 0 && <span className="cnt">{unread}</span>}
+      {!shown && unread > 0 && (
+        <span className="cnt" style={unreadWarnings ? { background: 'var(--warn)', color: 'var(--bg-panel)' } : undefined} title={unreadWarnings ? 'Has warnings' : undefined}>
+          {unread}
+        </span>
+      )}
     </button>
   );
 }

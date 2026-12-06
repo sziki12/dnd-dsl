@@ -1,3 +1,4 @@
+import type { AstNode } from 'langium';
 import { Injectable } from '@nestjs/common';
 import { WorldStateService } from '../world-state/world-state.service.js';
 import { LangiumInterpreterService, type EvalContext, type InterpreterEvent } from '../langium-interpreter/langium-interpreter.service.js';
@@ -187,6 +188,7 @@ export class CommandService {
     state.runtimeVariables ??= {};
     const firedFromBodies: FiredReminder[] = [];
     const allEvents: InterpreterEvent[] = [];
+    const warnedNodes = new Set<AstNode>();
     for (const reminder of justFired) {
       if (!reminder.bodyLocator) continue;
       const codeBlock = resolveRemindBodyLocator(model, reminder.bodyLocator);
@@ -194,7 +196,7 @@ export class CommandService {
         console.warn(`Reminder '${reminder.id}' effect body no longer resolves - skipping.`);
         continue;
       }
-      const ctx = this.newEvalContext(model, state.runtimeVariables, { firedReminders: firedFromBodies, events: allEvents });
+      const ctx = this.newEvalContext(model, state.runtimeVariables, { firedReminders: firedFromBodies, events: allEvents, warnedNodes });
       try {
         this.interpreterService.runCodeBlock(ctx, codeBlock);
         this.flushPendingWrites(ctx);
@@ -205,7 +207,7 @@ export class CommandService {
     }
 
     // Time passing can satisfy a quest condition too, and a reminder body may have changed state.
-    const questCtx = this.newEvalContext(model, state.runtimeVariables, { firedReminders: firedFromBodies, events: allEvents });
+    const questCtx = this.newEvalContext(model, state.runtimeVariables, { firedReminders: firedFromBodies, events: allEvents, warnedNodes });
     this.interpreterService.recheckQuestStatuses(questCtx);
     this.flushPendingWrites(questCtx);
     this.worldStateService.clock.addFired(firedFromBodies);
@@ -288,6 +290,9 @@ export class CommandService {
       triggerHandlers,
       firedHandlers: new Set(),
       foreign: this.worldStateService.getForeignWorlds(),
+      locate: node => this.worldStateService.locate(node),
+      warnedNodes: new Set(),
+      knownRecheckWarnings: this.worldStateService.knownRecheckWarnings,
       ...extras,
     };
   }

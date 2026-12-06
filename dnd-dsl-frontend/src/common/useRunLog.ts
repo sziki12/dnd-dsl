@@ -28,7 +28,9 @@ export function useRunLog() {
 
   const clear = () => setEntries([]);
   const markSeen = useCallback(() => setSeenId(lastId.current), []);
-  const unread = entries.filter(entry => entry.id > seenId).length;
+  const unreadEntries = entries.filter(entry => entry.id > seenId);
+  const unread = unreadEntries.length;
+  const unreadWarnings = unreadEntries.some(entry => entry.events.some(e => e.kind === 'warning'));
 
-  return { entries, unread, record, clear, markSeen };
+  return { entries, unread, unreadWarnings, record, clear, markSeen };
 }

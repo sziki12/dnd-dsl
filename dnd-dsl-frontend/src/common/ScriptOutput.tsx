@@ -25,6 +25,18 @@ function buildEventTree(events: ScriptEvent[]): EventNode[] {
   return root;
 }
 
+/** An operator that gave nothing although its operands are values: why, in which expression, where. */
+export function WarningLine({ warning }: { warning: Extract<ScriptEvent, { kind: 'warning' }> }) {
+  return (
+    <div style={{ color: 'var(--warn)' }}>
+      <span aria-hidden="true">&#9888; </span>
+      {warning.message}
+      {warning.expression && <>: <span className="tok-variable">{warning.expression}</span></>}
+      {warning.at && <span style={{ color: 'var(--fg-secondary)' }}> ({warning.at})</span>}
+    </div>
+  );
+}
+
 /** One row of script output. A `trigger` row is a disclosure toggle over its own
  *  cascade, expanded by default. */
 function EventRow({ node }: { node: EventNode }) {
@@ -52,6 +64,9 @@ function EventRow({ node }: { node: EventNode }) {
         )}
       </div>
     );
+  }
+  if (node.kind === 'warning') {
+    return <WarningLine warning={node} />;
   }
   if (node.kind === 'write') {
     return (

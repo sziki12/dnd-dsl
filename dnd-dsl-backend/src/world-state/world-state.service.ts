@@ -14,10 +14,13 @@ import { LangiumInterpreterService } from '../langium-interpreter/langium-interp
 import { predefinedFunctionsAsMap } from '../predefined/predefined-functions.js';
 import { buildHandlerIndex, emptyHandlerIndex, type HandlerIndex } from './handler-index.js';
 import { ReminderClock } from './reminder-clock.js';
-import { parseScript, type ScriptParseError } from './script-parser.js';
+import { parseScript, scriptLine, type ScriptParseError } from './script-parser.js';
 import { readStateFile, writeStateFile } from './state-file-store.js';
 import { type StateOverlayFile } from './state-overlay.types.js';
 import * as fs from 'fs';
+import { basename } from 'path';
+import { AstUtils, type AstNode } from 'langium';
+import type { FileLine } from '@dnd-language/world-files.js';
 import { renderSourceWithState, StateSourceView } from '@dnd-language/evaluation/dnd-dsl-state-source.js';
 
 export type PredefinedFunctionSummary = {
@@ -49,6 +52,10 @@ export class WorldStateService {
   // The other worlds of the adventure this world reads, and how to read more of them.
   private _foreign = new Map<string, ReturnType<ForeignWorlds['read']>>();
   private _foreignSource: ((worlds: string[]) => Promise<ForeignWorlds>) | undefined = undefined;
+  /** The file and line of a line of `_worldSource`; its files are glued together when the world has several. */
+  private _fileAt: (line: number) => FileLine = line => ({ file: 'world', line });
+  /** The automatic quest pass's warnings shown since this world loaded (see EvalContext.knownRecheckWarnings). */
+  readonly knownRecheckWarnings = new Set<string>();
 
   /** The game clock and its reminders. */
   readonly clock = new ReminderClock();
@@ -59,7 +66,9 @@ export class WorldStateService {
   /** One file, whatever world it declares. Used by the interpreter test harness in the language package. */
   async loadFromFile(dndFilePath: string, statePath?: string): Promise<any> {
     const model = await parseModel(dndFilePath);
-    return this.install(model, fs.readFileSync(dndFilePath, 'utf-8'), statePath);
+    const state = this.install(model, fs.readFileSync(dndFilePath, 'utf-8'), statePath);
+    this._fileAt = line => ({ file: basename(dndFilePath), line });
+    return state;
   }
 
   /**
@@ -73,8 +82,9 @@ export class WorldStateService {
     statePath?: string,
     prepareForeign?: (worlds: string[]) => Promise<ForeignWorlds>,
   ): Promise<any> {
-    const { model, source, foreign } = await parseWorld(files, worldName, prepareForeign);
+    const { model, source, foreign, fileAt } = await parseWorld(files, worldName, prepareForeign);
     const state = this.install(model, source, statePath);
+    this._fileAt = fileAt;
     this._foreignSource = prepareForeign;
     this._foreign = new Map(foreign ? foreignWorldNames(model, worldName).map(name => [name, foreign.read(name)] as const) : []);
     return state;
@@ -93,6 +103,16 @@ export class WorldStateService {
     for (const name of missing) this._foreign.set(name, prepared.read(name));
   }
 
+  /** Where a node is: `script:line` in a script, else `file:line` in the world (a script links against a copy of its text). */
+  locate(node: AstNode): string | undefined {
+    const line = node.$cstNode?.range.start.line;
+    if (line === undefined) return undefined;
+    const inScript = scriptLine(AstUtils.findRootNode(node), line + 1);
+    if (inScript !== undefined) return `script:${inScript}`;
+    const at = this._fileAt(line + 1);
+    return `${at.file}:${at.line}`;
+  }
+
   /** The source of the loaded world: its files glued together when it has several. */
   getWorldSource(): string {
     return this._worldSource;
@@ -104,6 +124,7 @@ export class WorldStateService {
     this._statePath = statePath;
     this._foreign = new Map();
     this._foreignSource = undefined;
+    this.knownRecheckWarnings.clear();
     const overlayFile = statePath ? readStateFile(statePath) : undefined;
     this.applyOverlayFile(overlayFile);
     this._handlers = buildHandlerIndex(model, chain => this.interpreterService.resolveStaticRefChainToStatePath(chain));

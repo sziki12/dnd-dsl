@@ -26,6 +26,10 @@ export function applyArithmetic(operator: ArithmeticOperator, left: unknown, rig
             case '/': return right !== 0 ? left / right : undefined;
         }
     }
+    // Joining nothing to text gives nothing, as every other operator on nothing does
+    else if (left === undefined || left === null || right === undefined || right === null) {
+        return undefined;
+    }
     // String concatenation if either side is a string
     else if (operator === '+' && (typeof left === 'string'  || typeof right === 'string')) {
         return left as string + right as string;
@@ -80,6 +84,36 @@ export function applyNot(value: unknown): boolean {
 /** `-x`: a number negated, anything else is nothing, like the other arithmetic on non-numbers. */
 export function applyMinus(value: unknown): number | undefined {
     return typeof value === 'number' ? -value : undefined;
+}
+
+function isNothing(value: unknown): boolean {
+    return value === undefined || value === null;
+}
+
+/**
+ * Why `left <operator> right` gives nothing although both sides have a value, for a runtime warning.
+ * Undefined when the result is a value, or when an operand is already nothing (that operator only passes it on).
+ */
+export function undefinedReason(operator: ArithmeticOperator | ComparisonOperator, left: unknown, right: unknown): string | undefined {
+    if (isNothing(left) || isNothing(right)) return undefined;
+    const operands = `${describeValue(left)} and ${describeValue(right)}`;
+    switch (operator) {
+        case '==': case '!=': case 'is':
+            return undefined;
+        case '<': case '>': case '<=': case '>=':
+            return applyComparison(operator, left, right) === undefined ? `Only numbers can be compared with ${operator}, not ${operands}` : undefined;
+        default:
+            if (applyArithmetic(operator, left, right) !== undefined) return undefined;
+            if (operator === '/' && typeof left === 'number' && right === 0) return 'Division by zero';
+            if (operator === '+') return `+ adds numbers, joins text or lists, not ${operands}`;
+            return `Only numbers can be used with ${operator}, not ${operands}`;
+    }
+}
+
+/** Why `-value` gives nothing although `value` is something; see `undefinedReason`. */
+export function minusUndefinedReason(value: unknown): string | undefined {
+    if (isNothing(value) || typeof value === 'number') return undefined;
+    return `Only a number can be negated, not ${describeValue(value)}`;
 }
 
 /** `IntVal` to its signed number */

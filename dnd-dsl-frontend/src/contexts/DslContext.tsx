@@ -28,6 +28,9 @@ type DslContext = {
   canRedo: boolean;
   firedReminders: FiredReminder[];
   clearFiredReminder: (id: string) => void;
+  /** The warnings of recent commands (an operator that gave nothing), one group per command, until dismissed. */
+  commandWarnings: CommandWarnings[];
+  clearCommandWarnings: (id: number) => void;
   /** Why the last command, undo or redo was rejected, or null. The world state is left as it was. */
   commandError: string | null;
   clearCommandError: () => void;
@@ -39,6 +42,9 @@ type DslContext = {
   /** What has run this session, from every page connected to the server. */
   runLog: ReturnType<typeof useRunLog>;
 };
+
+export type WarningEvent = Extract<ScriptEvent, { kind: 'warning' }>;
+export type CommandWarnings = { id: number; warnings: WarningEvent[] };
 
 export type ScriptRunResult = {
   ok: boolean;
@@ -70,6 +76,8 @@ export function DslContextNode({ children }: { children: React.ReactNode }) {
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
   const [firedReminders, setFiredReminders] = useState<FiredReminder[]>([]);
+  const [commandWarnings, setCommandWarnings] = useState<CommandWarnings[]>([]);
+  const lastWarningsId = useRef(0);
   const [commandError, setCommandError] = useState<string | null>(null);
   const clearCommandError = useCallback(() => setCommandError(null), []);
 
@@ -123,6 +131,15 @@ export function DslContextNode({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const recordWarnings = (res: CommandResponse) => {
+    const warnings = (res.events ?? []).filter((e): e is WarningEvent => e.kind === 'warning');
+    if (warnings.length) setCommandWarnings(prev => [...prev, { id: ++lastWarningsId.current, warnings }]);
+  };
+
+  const clearCommandWarnings = (id: number) => {
+    setCommandWarnings(prev => prev.filter(w => w.id !== id));
+  };
+
   const clearFiredReminder = (id: string) => {
     setFiredReminders(prev => prev.filter(r => r.id !== id));
   };
@@ -136,6 +153,7 @@ export function DslContextNode({ children }: { children: React.ReactNode }) {
     setAdventure(nextAdventure);
     setWorld(nextWorld);
     setFiredReminders([]);
+    setCommandWarnings([]);
     setCommandError(null);
     runLog.clear();
   };
@@ -150,6 +168,7 @@ export function DslContextNode({ children }: { children: React.ReactNode }) {
     setCanUndo(false);
     setCanRedo(false);
     setFiredReminders([]);
+    setCommandWarnings([]);
     setCommandError(null);
     runLog.clear();
   };
@@ -178,7 +197,7 @@ export function DslContextNode({ children }: { children: React.ReactNode }) {
   // one from this page's own request; catchUp handles anything missed while this page was disconnected.
   const { isController, controllerName, claimControl, clientId } = useStateSync(
     // The server broadcasts to the sender too, so recording only here lists each run once.
-    response => { applyCommandResponse(response); runLog.record(response); },
+    response => { applyCommandResponse(response); runLog.record(response); recordWarnings(response); },
     catchUp, adoptWorld, adoptSourceFolder, () => setFilesVersion(version => version + 1));
 
   // A rejected command (HTTP 400) carries `{ message }` instead of a CommandResponse. Applying it would
@@ -275,6 +294,7 @@ export function DslContextNode({ children }: { children: React.ReactNode }) {
       getByReference,
       execute, runScript, undo, redo, canUndo, canRedo,
       firedReminders, clearFiredReminder,
+      commandWarnings, clearCommandWarnings,
       commandError, clearCommandError,
       isController, controllerName, claimControl,
       runLog,

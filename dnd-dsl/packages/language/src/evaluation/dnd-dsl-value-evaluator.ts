@@ -23,6 +23,8 @@ import {
     applyIndex,
     applyLogical,
     applyMinus,
+    minusUndefinedReason,
+    undefinedReason,
     applyNot,
     negatableBool,
     signedInt,
@@ -171,6 +173,8 @@ export type SerializedEvaluationOptions = {
     /** Builds every object result: declared objects, locations and entities, and records an overlay write stored. */
     objectOf?: ObjectBuilder;
     variableName?: string;
+    /** Told why an operator gave nothing although its operands are values (see `undefinedReason`). */
+    onUndefined?: (reason: string) => void;
 };
 
 const recordOf: ObjectBuilder = (variables, _variableName, evaluate) =>
@@ -216,6 +220,14 @@ export function evaluateSerializedExpression(model: SerializedModel | undefined,
         try { return read(); } catch { return undefined; }
     };
 
+    const reported = (value: JsonRuntimeValue, reason: () => string | undefined): JsonRuntimeValue => {
+        if (value === undefined && options.onUndefined) {
+            const why = reason();
+            if (why) options.onUndefined(why);
+        }
+        return value;
+    };
+
     // A raw value an overlay write stored is already a value, not a node. Rebuilt rather than
     // returned, so nothing downstream can alias - and mutate - the served world state.
     if (!('$type' in expr)) {
@@ -251,7 +263,8 @@ export function evaluateSerializedExpression(model: SerializedModel | undefined,
 
         case 'IntExpression': {
             const e = node as unknown as { left: unknown; operator: ArithmeticOperator; right: unknown };
-            return applyArithmetic(e.operator, evaluate(e.left), evaluate(e.right)) as JsonRuntimeValue;
+            const left = evaluate(e.left), right = evaluate(e.right);
+            return reported(applyArithmetic(e.operator, left, right) as JsonRuntimeValue, () => undefinedReason(e.operator, left, right));
         }
 
         case 'BoolExpression': {
@@ -262,12 +275,15 @@ export function evaluateSerializedExpression(model: SerializedModel | undefined,
         case 'NotExpression':
             return applyNot(evaluate((node as unknown as { exp: unknown }).exp));
 
-        case 'MinusExpression':
-            return applyMinus(evaluate((node as unknown as { exp: unknown }).exp));
+        case 'MinusExpression': {
+            const value = evaluate((node as unknown as { exp: unknown }).exp);
+            return reported(applyMinus(value), () => minusUndefinedReason(value));
+        }
 
         case 'IntToBoolExpression': {
             const e = node as unknown as { left: unknown; operator: ComparisonOperator; right: unknown; negated?: boolean };
-            return applyComparison(e.operator, evaluate(e.left), evaluate(e.right), e.negated);
+            const left = evaluate(e.left), right = evaluate(e.right);
+            return reported(applyComparison(e.operator, left, right, e.negated), () => undefinedReason(e.operator, left, right));
         }
 
         case 'ObjectDeclaration':
