@@ -67,7 +67,7 @@ const REQUIRES: Record<StatusExpressionType, QuestDependency["requires"]> = {
 };
 
 /**
- * The quests and objectives a condition (a quest's `enabled` or `requierement`) waits on, each
+ * The quests and objectives a condition (a quest's `enabled` or `requirement`) waits on, each
  * once, in order. Only the five `quest ...` / `objective ...` forms count; any other
  * part of the condition (a variable comparison, say) is not a dependency on another quest.
  */

@@ -64,7 +64,7 @@ quest "Rising Dead"
 		Quest failed "QuestName")*/
 	
 	objective "Geather Bone Fragments"
-		//requiered count 3
+		//required count 3
 		//starting count 0
 		description
 			"Geather bone freagments form the fallen Undead."
@@ -81,11 +81,11 @@ quest "Rising Dead"
 
 		description 
 			"Bring it to the Herbalist of the Village."
-		//requierement:
+		//requirement:
 			//Party Location is Location "Cozy Village"
 		
 		//Other examples
-		requierement
+		requirement
 			//event triggered "EventName"
 			//and
 			true

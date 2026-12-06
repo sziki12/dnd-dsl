@@ -51,7 +51,7 @@ function QuestBlock({ quest, worldState, detailed }: { quest: SerializedQuest; w
       {quest.description && <div className="quest-desc">{quest.description}</div>}
 
       <Dependencies label="Unlock waits on" dependencies={questDependencies(worldState, quest.enabled)} />
-      <Dependencies label="Completion waits on" dependencies={questDependencies(worldState, quest.requierement)} />
+      <Dependencies label="Completion waits on" dependencies={questDependencies(worldState, quest.requirement)} />
 
       {detailed && <VariableRows variables={quest.variables} owner={{ kind: 'quest', name: quest.name }} />}
 

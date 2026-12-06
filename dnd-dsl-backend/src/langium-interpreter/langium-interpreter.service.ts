@@ -640,7 +640,7 @@ export class LangiumInterpreterService {
 
     /**
      *  The automatic half of the status machine. Every command ends with this, so a quest
-     *  unlocks (`enabled`) and a started quest or an objective finishes (`requierement`) the
+     *  unlocks (`enabled`) and a started quest or an objective finishes (`requirement`) the
      *  moment its condition becomes true, whatever caused it.
      *
      *  Repeated until nothing changes, so a transition made during the pass (a quest that
@@ -649,7 +649,7 @@ export class LangiumInterpreterService {
      *  `on change` handlers this cannot loop: a status only ever moves forward, so each
      *  entity transitions at most once and the pass count is bounded by their number.
      *
-     *  An objective is only checked while its quest is Started, so a `requierement true`
+     *  An objective is only checked while its quest is Started, so a `requirement true`
      *  does not finish it before the quest has even been accepted. The explicit
      *  `complete objective` statement is not gated.
      **/
@@ -669,13 +669,13 @@ export class LangiumInterpreterService {
                 // make it Available by hand, it would otherwise never be startable.
                 changed = this.autoTransition(ctx, quest, quest.enabled[0], 'enable', true) || changed;
             } else if (status === 'Started') {
-                changed = this.autoTransition(ctx, quest, quest.requierement[0], 'complete', false) || changed;
+                changed = this.autoTransition(ctx, quest, quest.requirement[0], 'complete', false) || changed;
             }
             // Read again: the quest may just have finished above.
             if (statusOf(ctx, quest) !== 'Started') continue;
             for (const objective of quest.objectives) {
                 if (statusOf(ctx, objective) === 'Incomplete') {
-                    changed = this.autoTransition(ctx, objective, objective.requierement[0], 'complete', false) || changed;
+                    changed = this.autoTransition(ctx, objective, objective.requirement[0], 'complete', false) || changed;
                 }
             }
         }
@@ -684,7 +684,7 @@ export class LangiumInterpreterService {
 
     /**
      *  Applies `action` if `condition` holds now. `whenMissing` is the answer when there is
-     *  no condition: `enabled` defaults to open, `requierement` to "only by hand".
+     *  no condition: `enabled` defaults to open, `requirement` to "only by hand".
      **/
     private autoTransition(ctx: EvalContext, entity: Quest | Objective, condition: Expression | undefined, action: StatusAction, whenMissing: boolean): boolean {
         return this.guarded(ctx, `${statusKindOf(entity)} "${entity.name}" ${action}`, () =>

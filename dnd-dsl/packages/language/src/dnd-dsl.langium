@@ -102,14 +102,14 @@ Quest:
     (Description)?
     (variables+=VariableDeclaration)*
     (onBlocks+=OnBlock)*
-    (CompleteableEvents)?
+    (CompletableEvents)?
     (objectives+=Objective)+;
 Objective:
     'objective' name=STRING
     (Description)?
     (variables+=VariableDeclaration)*
     (onBlocks+=OnBlock)*
-    (CompleteableEvents)?;
+    (CompletableEvents)?;
 QuestExpressions:
     ('quest' (QuestCompletedExpression
     | QuestFailedExpression
@@ -148,7 +148,7 @@ EventCalledExpression:
 FunctionDeclaration:
     'function' name=ID
     (params+=Parameter)*
-    (description=STRING)?
+    (Description)?
     (codeBlock=CodeBlock)?
     ;
 FunctionCall:
@@ -451,9 +451,9 @@ FunctionRef:
 fragment Description:
     'description' description=STRING;
 
-fragment CompleteableEvents:
+fragment CompletableEvents:
     ('enabled' 'on' enabled+=BoolExpression)?
-    ('requierement' requierement+=BoolExpression)?
+    ('requirement' requirement+=BoolExpression)?
     ('on' ('completed' completed+=CodeBlock | 'failed' failed+=CodeBlock))*;
 
 
