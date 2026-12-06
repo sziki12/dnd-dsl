@@ -109,7 +109,7 @@ function LocationRow({
   );
 }
 
-export default function Sidebar() {
+export default function SideBar() {
   const { worldState } = useContext(DslContext);
   const names = useLocationRoute();
   const index = useLocationIndex();

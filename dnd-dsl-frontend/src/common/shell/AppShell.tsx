@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import TitleBar from './TitleBar';
 import ActivityBar from './ActivityBar';
-import Sidebar from './Sidebar';
+import SideBar from './Sidebar';
 import StatusBar from './StatusBar';
 import NoWorldGate from './NoWorldGate';
 import { useStoredValue } from '../useStoredValue';
@@ -32,7 +32,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
         <ActivityBar sidebarShown={showSidebar} onToggleSidebar={() => setSidebar(showSidebar ? 'hidden' : 'shown')} />
       </div>
       <div style={{ gridArea: 'sidebar', minHeight: 0, display: showSidebar ? undefined : 'none' }}>
-        <Sidebar />
+        <SideBar />
       </div>
       <div style={{ gridArea: 'main', display: 'flex', flexDirection: 'column', minWidth: 0, minHeight: 0 }}>
         <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>

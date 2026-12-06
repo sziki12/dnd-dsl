@@ -22,14 +22,6 @@ function Home() {
   return <h1>Home Page</h1>;
 }
 
-function About() {
-  return <h1>About Page</h1>;
-}
-
-function Contact() {
-  return <h1>Contact Page</h1>;
-}
-
 function createRoute({path, element, }:{path:string, element:JSX.Element})
 {
   return  <Route path={path} element={<PageWrapper><Suspense fallback={<div role="status" className="npc-stub">Loading...</div>}>{element}</Suspense></PageWrapper>}  />
@@ -40,7 +32,7 @@ function App() {
     <ContextWrapper>
       <BrowserRouter>
         <Routes>
-          {createRoute({path:"/", element:<Home />})}
+          {/* {createRoute({path:"/", element:<Home />})} */}
           {createRoute({path:"/location/*", element:<LocationView />})}
           {createRoute({path:"/map", element:<WorldMapView />})}
           {createRoute({path:"/npcs", element:<NpcsView />})}
