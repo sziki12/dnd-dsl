@@ -83,7 +83,9 @@ describe('StatePath round-trip', () => {
         const dungeon = model.World.locations[0].sublocations[0];
         const torchesDecl = dungeon.variables[0];
         const path = nodeToStatePath(torchesDecl);
+        // A sublocation is addressed through its parent, so two parents may each have a child of the same name.
         expect(path).toEqual<StatePath>([
+            { kind: 'location', name: 'High Castle' },
             { kind: 'location', name: 'Dungeon' },
             { kind: 'variable', target: 'Torches' },
         ]);
@@ -201,6 +203,68 @@ describe('StatePath round-trip', () => {
             expect(result).toBeUndefined();
         });
 
+    });
+
+});
+
+const ENTITY_FIXTURE = `
+    world "Test"
+    let campaignPhase = "Act1"
+    npc "Aria"
+        let hp = 10
+    quest "Rising Dead"
+        let progress = 0
+        objective "Find the tomb"
+            let clue = "none"
+`;
+
+describe('StatePath for npc / quest / objective / world variables', () => {
+
+    test('npc-owned variable', async () => {
+        const model = await parseModel(ENTITY_FIXTURE);
+        const decl = model.World.npcs[0].variables[0];
+        const path = nodeToStatePath(decl);
+        expect(path).toEqual<StatePath>([{ kind: 'npc', name: 'Aria' }, { kind: 'variable', target: 'hp' }]);
+        expect(statePathToNode(model, path!)).toBe(decl);
+    });
+
+    test('quest-owned variable', async () => {
+        const model = await parseModel(ENTITY_FIXTURE);
+        const decl = model.World.quests[0].variables[0];
+        const path = nodeToStatePath(decl);
+        expect(path).toEqual<StatePath>([{ kind: 'quest', name: 'Rising Dead' }, { kind: 'variable', target: 'progress' }]);
+        expect(statePathToNode(model, path!)).toBe(decl);
+    });
+
+    test('objective-owned variable', async () => {
+        const model = await parseModel(ENTITY_FIXTURE);
+        const decl = model.World.quests[0].objectives[0].variables[0];
+        const path = nodeToStatePath(decl);
+        expect(path).toEqual<StatePath>([
+            { kind: 'objective', questName: 'Rising Dead', name: 'Find the tomb' },
+            { kind: 'variable', target: 'clue' },
+        ]);
+        expect(statePathToNode(model, path!)).toBe(decl);
+    });
+
+    test('world-owned variable', async () => {
+        const model = await parseModel(ENTITY_FIXTURE);
+        const decl = model.World.variables[0];
+        const path = nodeToStatePath(decl);
+        expect(path).toEqual<StatePath>([{ kind: 'world' }, { kind: 'variable', target: 'campaignPhase' }]);
+        expect(statePathToNode(model, path!)).toBe(decl);
+    });
+
+    test('resolveVariableContainer resolves the parent for a not-yet-declared npc variable', async () => {
+        const model = await parseModel(ENTITY_FIXTURE);
+        const result = resolveVariableContainer(model, [{ kind: 'npc', name: 'Aria' }, { kind: 'variable', target: 'fear' }]);
+        expect(result?.target).toBe('fear');
+        expect(result?.variables).toBe(model.World.npcs[0].variables);
+    });
+
+    test('encode/decode round-trips a world segment', () => {
+        const path: StatePath = [{ kind: 'world' }, { kind: 'variable', target: 'campaignPhase' }];
+        expect(decodeStatePath(encodeStatePath(path))).toEqual(path);
     });
 
 });
