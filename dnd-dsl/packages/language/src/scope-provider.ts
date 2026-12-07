@@ -432,6 +432,7 @@ export class DndScopeProvider extends DefaultScopeProvider
         const owner = decl.$container;
         if (!isForStatement(owner) || owner.loopVar !== decl || !owner.source) return false;
         const source = owner.source;
+        if (isIteratedCollection(source)) return false;
         const tail = source.rest.length > 0 ? source.rest[source.rest.length - 1] : chainHead(source);
         const listDecl = isVariableRefItem(tail) ? tail.val.val.ref : undefined;
         return !(listDecl?.isList && listDecl.stateType);
