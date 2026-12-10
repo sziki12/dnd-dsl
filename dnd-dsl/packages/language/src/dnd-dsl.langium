@@ -184,7 +184,7 @@ Code:
 SetStatement:
     'set' target=RefChain ('=' | 'to') value=(Expression);
 ConditionalBlock:
-    'when' condition=BoolExpression 'do' body+=CodeBlock ('otherwise' 'do' otherwise+=CodeBlock)? 'end';
+    'when' condition=BoolExpression 'do' (body+=CodeBlock)? ('otherwise' 'do' (otherwise+=CodeBlock)?)? 'end';
 ReturnStatement:
     'return' (returnValue=(Expression))?;
 // Without `set` a statement may only start with a variable, `this` or `parent`: every other RefChain head
