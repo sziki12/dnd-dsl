@@ -229,7 +229,10 @@ CompleteStatement infers QuestStatements:
 
 //General Declarations
 VariableDeclaration:
-    'let' isComputed='computed'? target=ID (':' stateType=[State:ID] (isList?='[' ']')?)? '=' value=(Expression);
+    'let' isComputed='computed'? target=ID (':' (entityType=ReferenceKind | stateType=[State:ID] (isList?='[' ']')?))? '=' value=(Expression);
+// A variable or parameter of one of these kinds holds a reference to an entity.
+ReferenceKind returns string:
+    'npc' | 'faction' | 'party' | 'quest' | 'objective' | 'location';
 ObjectDeclaration:
     'object'
     (variables+=VariableDeclaration)*
@@ -310,7 +313,7 @@ BoolVal:
 StringVal: 
     val=STRING;
 Parameter infers VariableDeclaration:
-    'param' name=ID;
+    'param' name=ID (':' entityType=ReferenceKind)?;
 
 //References
 // `first` / `rest` / `field` / `indexes` are the chain's first segment. After at least one index the chain may

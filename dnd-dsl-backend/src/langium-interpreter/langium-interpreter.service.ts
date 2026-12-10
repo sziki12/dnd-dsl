@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import type { AstNode } from 'langium';
-import { ChangeOccurrence, Code, CodeBlock, ChainTail, ConditionalBlock, ConstantExpression, StateValueDecl, Expression, ForStatement, FunctionCall, FunctionDeclaration, isBoolExpression, isBoolVal, isConstantExpression, isStateRefItem, isStateValueRef, isEvent, isEventRefItem, isFunctionCall, isGroupedExpression, isIntExpression, isIntToBoolExpression, isIntVal, isListLiteral, isMinusExpression, isNotExpression, isLocationRefItem, isCurrentPartyRefItem, isForeignRefItem, type ForeignRefItem, isFactionRefItem, isPartyRefItem, isRelationRefItem, isNpcRefItem, isObjectDeclaration, isObjectiveRefItem, isParentRefItem, isQuestExpressions, isQuestRef, isQuestRefItem, isRefChain, isReferenceExpression, isStringVal, isThisRefItem, isVariableRefItem, isWorldRefItem, LocationExit, Model, Objective, OnBlock, PrintStatement, Quest, QuestStatements, RefChain, ReferenceExpression, RemindStatement, ReturnStatement, SetStatement, VariableDeclaration } from '@dnd-language/index.js';
+import { ChangeOccurrence, Code, CodeBlock, ChainTail, ConditionalBlock, ConstantExpression, StateValueDecl, Expression, ForStatement, FunctionCall, FunctionDeclaration, isBoolExpression, isBoolVal, isConstantExpression, isStateRefItem, isStateValueRef, isEvent, isEventRefItem, isFunctionCall, isGroupedExpression, isIntExpression, isIntToBoolExpression, isIntVal, isListLiteral, isMinusExpression, isNotExpression, isLocationRefItem, isCurrentPartyRefItem, isForeignRefItem, type ForeignRefItem, isFactionRefItem, isPartyRefItem, isRelationRefItem, isNpcRefItem, isObjectDeclaration, isObjectiveRefItem, isParentRefItem, isQuestExpressions, isQuestRef, isQuestRefItem, isRefChain, isReferenceExpression, isStringVal, isThisRefItem, isVariableRefItem, isWorldRefItem, LocationExit, Model, Objective, OnBlock, PrintStatement, Quest, QuestStatements, RefChain, ReferenceExpression, ReferenceKind, RemindStatement, ReturnStatement, SetStatement, VariableDeclaration } from '@dnd-language/index.js';
 import { Injectable } from '@nestjs/common';
 import { describeEntity, describeItem, indexInto } from './item-access.js';
 import { readPath, readPersistentValue } from './entity-reads.js';
@@ -17,6 +17,14 @@ import { durationToRounds } from '@dnd-language/evaluation/dnd-dsl-clock.js';
 import { applyArithmetic, applyComparison, applyLogical, applyMinus, applyNot, minusUndefinedReason, negatableBool, replaceAtIndexes, signedInt, undefinedReason } from '@dnd-language/evaluation/dnd-dsl-expression-operations.js';
 import { computeRemindBodyLocator, type FiredReminder } from '@dnd-language/evaluation/dnd-dsl-reminders.js';
 import { assertValidStatusWrite, statusBlockFor, statusExpressionHolds, statusTransition, type StatusAction, type StatusBlock } from '@dnd-language/evaluation/dnd-dsl-status.js';
+
+/** The address of `x . a . b` when `x` refers to the entity at `entity`. */
+function memberPath(entity: StatePath, chain: RefChain): StatePath {
+    return [...entity, ...chain.rest.map(item => ({ kind: 'variable' as const, target: item.val.val.$refText }))];
+}
+
+/** A store into a member of a variable that holds a copy; `set` must not swallow it as "not an address". */
+class CopyWriteError extends Error {}
 
 @Injectable()
 export class LangiumInterpreterService {
@@ -302,7 +310,9 @@ export class LangiumInterpreterService {
 
         // A loop variable's member links to a placeholder, not a declaration: walking up from it would end at the
         // enclosing event and read that, so it is read through the loop variable's own value below.
-        const path = (decl.$type as string) === 'DynamicMember' ? undefined : nodeToStatePath(decl);
+        // A member of a local variable (`let n = npc "A"` then `n . x`) links to the entity's declaration so it can be
+        // completed, but the variable holds a copy: it is read off that copy, not off the entity.
+        const path = (decl.$type as string) === 'DynamicMember' || this.localHeadDecl(chain) ? undefined : nodeToStatePath(decl);
         if (path) return readPath(ctx, path);
 
         // Local/function-scoped - nodeToStatePath only returns a path for a
@@ -321,11 +331,7 @@ export class LangiumInterpreterService {
         // level of member access is supported (chain.rest[0]) - a loop variable's
         // member access links to a permissive placeholder (see the scope provider),
         // so a second dot (`x.a.b`) fails to link before this code ever runs.
-        if (isLoopEntityHandle(headValue)) {
-            if (chain.rest.length === 0) return readPath(ctx, headValue.path);
-            const tailName = chain.rest[0].val.val.$refText;
-            return readPath(ctx, [...headValue.path, { kind: 'variable', target: tailName }]);
-        }
+        if (isLoopEntityHandle(headValue)) return readPath(ctx, memberPath(headValue.path, chain));
 
         let current: any = headValue;
         for (const item of chain.rest) {
@@ -353,16 +359,18 @@ export class LangiumInterpreterService {
     }
 
     executeFunctionCall(ctx: EvalContext, call: FunctionCall): any {
-        const args = call.params.map(p => this.evaluateExpression(ctx, p));
-
         if (call.predefined) {
             const fn = predefinedFunctionsAsMap[call.predefinedTarget!];
             if (!fn) throw new Error(`Unknown predefined function: ${call.predefinedTarget}`);
-            return fn(...args);
+            return fn(...call.params.map(p => this.evaluateExpression(ctx, p)));
         }
 
         const decl = call.target?.val.ref;
         if (!decl) throw new Error(`Unresolved function ref: ${call.target?.val.$refText}`);
+        const args = call.params.map((p, i) => {
+            const kind = decl.params[i]?.entityType;
+            return kind ? this.referenceTo(ctx, p, kind) : this.evaluateExpression(ctx, p);
+        });
         return this.callFunctionDecl(ctx, decl, args);
     }
 
@@ -392,6 +400,9 @@ export class LangiumInterpreterService {
 
         decl.params.forEach((param, i) => {
             const name = param.name ?? param.target ?? '';
+            if (param.entityType && !isLoopEntityHandle(args[i])) {
+                throw new Error(`'${decl.name}' needs a ${param.entityType} for '${name}'; call it from code with one, e.g. ${param.entityType} "Name".`);
+            }
             localCtx.scope[name] = args[i];
         });
 
@@ -423,11 +434,17 @@ export class LangiumInterpreterService {
             case 'VariableDeclaration': {
                 const c = code as VariableDeclaration;
                 const name = c.target ?? '';
-                ctx.scope[name] = c.value ? this.evaluateExpression(ctx, c.value) : undefined;
+                ctx.scope[name] = c.entityType ? this.referenceTo(ctx, c.value!, c.entityType) : c.value ? this.evaluateExpression(ctx, c.value) : undefined;
                 break;
             }
             case 'SetStatement': {
                 const c = code as unknown as SetStatement;
+                // `set n = npc "Bob"` on a typed variable re-points it.
+                const typed = this.typedLocal(c.target);
+                if (typed) {
+                    ctx.scope[typed.target ?? typed.name ?? ''] = this.referenceTo(ctx, c.value, typed.entityType!);
+                    break;
+                }
                 const value = isCurrentPartyPointer(c.target) ? namedParty(ctx, c.value) : this.evaluateExpression(ctx, c.value);
                 const { path, indexes } = this.resolveSetTarget(ctx, c.target);
                 if (path[path.length - 1]?.kind !== 'variable') {
@@ -750,11 +767,9 @@ export class LangiumInterpreterService {
         if (isVariableRefItem(head)) {
             const headDecl = head.val.val.ref;
             const headValue = headDecl ? ctx.scope[headDecl.target ?? headDecl.name ?? ''] : undefined;
-            if (isLoopEntityHandle(headValue)) {
-                if (chain.rest.length === 0) return headValue.path;
-                const tailName = chain.rest[0].val.val.$refText;
-                return [...headValue.path, { kind: 'variable', target: tailName }];
-            }
+            if (isLoopEntityHandle(headValue)) return memberPath(headValue.path, chain);
+            const local = this.localHeadDecl(chain);
+            if (local) throw new CopyWriteError(`'${local.target ?? local.name}' holds a copy, so '${chain.$cstNode?.text ?? 'a member of it'}' cannot be stored into; write to the entity itself.`);
         }
         if (chain.rest.length === 0 && isThisRefItem(head)) {
             if (!ctx.thisEntity) throw new Error(`'this' is not available here`);
@@ -772,6 +787,37 @@ export class LangiumInterpreterService {
             return [...relationFactPath(ctx, head), { kind: 'variable', target: chain.rest[0].val.val.$refText }];
         }
         return this.resolveStaticRefChainToStatePath(chain);
+    }
+
+    /** What a `: npc` (etc.) variable or parameter holds: the entity's address, never a copy of it. */
+    private referenceTo(ctx: EvalContext, expression: Expression, kind: ReferenceKind): LoopEntityHandle {
+        const chain = unwrapExpression(expression);
+        const expected = `Expected an entity of kind '${kind}'`;
+        if (!isRefChain(chain)) throw new Error(`${expected}.`);
+        // An untyped local or parameter holds a copy, which has no address to refer to.
+        const local = this.localVariableName(chain);
+        if (local !== undefined && local in ctx.scope && !isLoopEntityHandle(ctx.scope[local])) {
+            throw new Error(`${expected}, but '${local}' holds a value.`);
+        }
+        const path = this.resolveRefChainToStatePath(ctx, chain);
+        if (path[path.length - 1]?.kind !== kind) throw new Error(`${expected}, not '${chain.$cstNode?.text}'.`);
+        return { __loopEntity: true, path };
+    }
+
+    /** The declaration `set n = ...` re-points, when the target is just a typed local. */
+    private typedLocal(chain: RefChain): VariableDeclaration | undefined {
+        const head = chainHead(chain);
+        if (chain.rest.length > 0 || chain.indexes.length > 0 || chain.next || chain.field || !isVariableRefItem(head)) return undefined;
+        const decl = head.val.val.ref;
+        return decl?.entityType ? decl : undefined;
+    }
+
+    /** The local (function, event or script) variable a `x . member` chain starts from, else undefined. Its members are read off its own value. */
+    private localHeadDecl(chain: RefChain): VariableDeclaration | undefined {
+        const head = chainHead(chain);
+        if (chain.rest.length === 0 || !isVariableRefItem(head)) return undefined;
+        const decl = head.val.val.ref;
+        return decl && !nodeToStatePath(decl) ? decl : undefined;
     }
 
     /** A chain that picks an item of an entity collection, or carries on after an index: its address is only known when it runs. */
@@ -793,7 +839,8 @@ export class LangiumInterpreterService {
         let path: StatePath;
         try {
             path = this.resolveRefChainToStatePath(ctx, chain);
-        } catch {
+        } catch (error) {
+            if (error instanceof CopyWriteError) throw error;
             path = [];
         }
         return { path, indexes: chain.indexes.map(index => this.evaluateExpression(ctx, index)) };

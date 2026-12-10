@@ -10,8 +10,12 @@ const WORLD = `
     event "Alias"
         let namedNpc = npc "Named NPC"
         namedNpc.asd = 10
-        print npc "Named NPC".asd
+
+    event "AliasCopy"
+        let namedNpc = npc "Named NPC"
+        set npc "Named NPC".asd = 7
         print namedNpc.asd
+        print npc "Named NPC".asd
 
     event "Direct"
         set npc "Named NPC".asd = 7
@@ -35,10 +39,15 @@ async function run(name: string) {
 }
 
 describe("assignment without the set keyword", () => {
-    test("through an entity alias it writes the entity's variable and reads back", async () => {
-        const ctx = await run("Alias");
-        expect(ctx.pendingOverlayWrites).toEqual([{ path: ASD, value: 10 }]);
-        expect(printed(ctx)).toEqual([10, 10]);
+    test("through an entity alias it is refused, because the alias holds a copy", async () => {
+        const { model, worldState } = await loadWorld(WORLD);
+        const ctx = newCtx(model, worldState);
+        expect(() => interpreter.triggerEventByName(model, "Alias", ctx)).toThrow(/holds a copy/);
+        expect(ctx.pendingOverlayWrites ?? []).toEqual([]);
+    });
+
+    test("an entity alias reads the values the entity had when it was copied", async () => {
+        expect(printed(await run("AliasCopy"))).toEqual([1, 7]);
     });
 
     test("with set on a direct entity chain it writes the entity's variable", async () => {
