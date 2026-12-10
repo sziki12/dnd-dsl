@@ -90,8 +90,8 @@ export class FileController {
     }
 
     @Post('state/reset')
-    resetState(@Query('adventure') adventure: string, @Query('world') world: string): { success: boolean } {
-        this.adventureService.resetState(adventure, world);
+    async resetState(@Query('adventure') adventure: string, @Query('world') world: string): Promise<{ success: boolean }> {
+        await this.adventureService.resetState(adventure, world);
         return { success: true };
     }
 }

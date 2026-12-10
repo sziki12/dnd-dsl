@@ -18,7 +18,7 @@ import { deleteStateFile } from '../world-state/state-file-store.js';
 import type { StateOverlayFile } from '../world-state/state-overlay.types.js';
 import {
     AdventureError, assertName, copyWorld, createWorld, listAdventures, listNamedStates, readNamedState, saveNamedState,
-    statesDir, type AdventureEntry, type NamedState, type WorldRef,
+    statesDir, hasStateToKeep, type AdventureEntry, type NamedState, type WorldRef,
 } from './adventure-store.js';
 import { listFolders, windowsDrives, type FolderListing } from './folder-browser.js';
 
@@ -144,13 +144,29 @@ export class AdventureService implements OnApplicationBootstrap {
         this.markLoaded(adventure, world);
     }
 
-    /** Deletes the world's saved state; when it is the open world, its state goes back to the declared defaults. */
-    resetState(adventure: string, world: string): void {
-        deleteStateFile(this.fileService.getStateFilePath(adventure, world));
-        if (!this.loaded || adventure !== this.adventure || world !== this.world) return;
-        this.worldStateService.resetOverlay();
-        this.commandService.resetHistory();
-        this.commandService.notifyWorldReloaded();
+    /**
+     * Puts a world's state back to the declared defaults. What is replaced is kept as a named state; for the open world
+     * the reset is also one undo step, which brings back the script variables a named state does not hold.
+     */
+    async resetState(adventure: string, world: string): Promise<void> {
+        const statePath = this.fileService.getStateFilePath(adventure, world);
+        const dir = statesDir(this.root, { adventure, world });
+        const now = new Date();
+        const name = `before reset ${now.toLocaleString('sv-SE').replaceAll(':', '-')}-${String(now.getMilliseconds()).padStart(3, '0')}`;
+
+        if (!this.loaded || adventure !== this.adventure || world !== this.world) {
+            // Copied unread, so a state file too broken to load can still be reset.
+            if (fs.existsSync(statePath)) {
+                fs.mkdirSync(dir, { recursive: true });
+                fs.copyFileSync(statePath, path.join(dir, `${name}.json`));
+            }
+            deleteStateFile(statePath);
+            return;
+        }
+        await this.commandService.execute({ type: 'RESET_STATE' }, () => {
+            const state = this.worldStateService.snapshotOverlayFile();
+            if (hasStateToKeep(state)) saveNamedState(dir, name, state);
+        });
     }
 
     async create(target: WorldRef): Promise<void> {

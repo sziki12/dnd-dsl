@@ -59,8 +59,9 @@ export class CommandService {
   private queue: Promise<unknown> = Promise.resolve();
 
   /** Commands run one at a time: a script awaits mid-command, and another command must not slip into that gap. */
-  execute(cmd: Command): Promise<CommandResponse> {
-    const run = this.queue.then(() => this.runCommand(cmd));
+  execute(cmd: Command, before?: () => void): Promise<CommandResponse> {
+    // `before` runs in the command's own queue slot, so it sees exactly the state the command starts from.
+    const run = this.queue.then(() => { before?.(); return this.runCommand(cmd); });
     this.queue = run.catch(() => undefined);
     return run;
   }
@@ -85,6 +86,7 @@ export class CommandService {
       case 'TRIGGER_EVENT': return this.executeTriggerEvent(cmd, previous);
       case 'ADVANCE_TIME': return this.executeAdvanceTime(cmd, previous);
       case 'RUN_SCRIPT': return this.executeRunScript(cmd, previous);
+      case 'RESET_STATE': this.worldStateService.resetOverlay(); this.commit(cmd, previous); return this.buildResponse();
       default: return this.executePlainCommand(cmd, previous);
     }
   }

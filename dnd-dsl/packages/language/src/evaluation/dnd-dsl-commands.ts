@@ -59,6 +59,11 @@ export type RunScriptCommand = {
   source: string;
 };
 
+/** Back to the declared defaults of the world; one HistoryEntry. */
+export type ResetStateCommand = {
+  type: 'RESET_STATE';
+};
+
 export type Command =
   | AdvanceTimeCommand
   | AckReminderCommand
@@ -66,7 +71,8 @@ export type Command =
   | AssignRuntimeVariableCommand
   | CallFunctionCommand
   | TriggerEventCommand
-  | RunScriptCommand;
+  | RunScriptCommand
+  | ResetStateCommand;
 
 /** One observable effect of running a command's code, in the order it executed:
  *  a `print`,

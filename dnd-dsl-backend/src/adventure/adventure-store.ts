@@ -2,6 +2,7 @@ import { BadRequestException } from '@nestjs/common';
 import fs from 'fs';
 import path from 'path';
 import { isUsableFolderName } from '../common/safe-segment.js';
+import type { StateOverlayFile } from '../world-state/state-overlay.types.js';
 
 // Disk layout: a world is <root>/<adventure>/<world>.dnd, or a folder <root>/<adventure>/<world>/ whose .dnd files are
 // equal parts of it. Beside the world, in both cases: <world>.state.json, .layout.json, .mapview.json, its named states
@@ -193,6 +194,11 @@ export function copyWorld(root: string, from: WorldRef, to: WorldRef, rewrite: (
 export const statesDir = (root: string, { adventure, world }: WorldRef) => path.join(root, adventure, `${world}.states`);
 
 export type NamedState = { name: string; savedAt: string };
+
+/** Whether a reset should keep a named copy of this state before replacing it. */
+export function hasStateToKeep({ entries, clock, reminders, firedReminders }: StateOverlayFile): boolean {
+    return Object.keys(entries).length > 0 || !!clock || !!reminders?.length || !!firedReminders?.length;
+}
 
 export function saveNamedState(dir: string, name: string, content: unknown): void {
     assertName('state', name);
