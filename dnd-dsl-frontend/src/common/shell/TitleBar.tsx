@@ -5,7 +5,7 @@ import { useLocationRoute } from '../useLocationIndex';
 import FileMenu from './FileMenu';
 import WorldSwitcher from './WorldSwitcher';
 
-const MENU_ITEMS = ['Edit', 'View', 'Help'];
+const MENU_ITEMS: string[] = [];//['Edit', 'View', 'Help'];
 
 /** The current view's display name - what the tab strip used to show per-tab,
  *  now driving the browser tab title instead since there is no tab strip anymore. */
