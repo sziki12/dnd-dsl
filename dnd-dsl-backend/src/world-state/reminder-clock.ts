@@ -28,6 +28,7 @@ export class ReminderClock {
       createdAtRound: r.createdAtRound,
       pin: r.pin,
       bodyLocator: r.bodyLocator,
+      locals: r.locals,
       firedAtRound: this.now,
       effectRan: false,
     }));

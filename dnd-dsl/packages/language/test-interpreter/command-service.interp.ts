@@ -646,6 +646,76 @@ describe("every other command path runs the pass too", () => {
     });
 });
 
+describe("a delayed reminder body keeps the locals it was scheduled with", () => {
+    const REMIND = `
+world "T"
+
+location "Town"
+    let Gold = 0
+    let Seen = 0
+
+party "P"
+    let Lit = true
+
+function light
+    param p: party
+    let before = location "Town" . Seen + 5
+    remind "out" after 1 hour do
+        p . Lit = false
+        set location "Town" . Gold = before
+    end
+    set before = 99
+
+event "Go"
+    call light with party "P"
+    set location "Town" . Seen = 100
+`;
+
+    test("a reference stays live, a value is the one it had, and both survive a reload", async () => {
+        const first = await setup(REMIND);
+        await first.commands.execute({ type: "TRIGGER_EVENT", eventName: "Go" });
+
+        // A second server on the same files: the locals have to come back from the saved state.
+        const saved = JSON.parse(fs.readFileSync(first.stateFile, "utf8"));
+        const { commands, gold, worldState } = await setup(REMIND, saved);
+        await commands.execute({ type: "ADVANCE_TIME", amount: 1, unit: "hour" });
+
+        expect(gold()).toBe(5);
+        const lit = () => evaluateSerializedExpression(worldState.getWorldState(), (worldState.getWorldState().World as any).parties[0].variables[0].value);
+        expect(lit()).toBe(false);
+
+        commands.undo(CLIENT);
+        expect(lit()).toBe(true);
+        commands.redo(CLIENT);
+        expect(lit()).toBe(false);
+    });
+});
+
+describe("a delayed reminder inside a `for`", () => {
+    test("each one runs, on the entity of its own iteration", async () => {
+        const { worldState, commands } = await setup(`
+world "T"
+
+npc "Ann"
+    let Gold = 1
+npc "Bob"
+    let Gold = 2
+
+event "Go"
+    for x in world . npcs do
+        remind "pay" after 1 hour do
+            x . Gold = x . Gold + 10
+        end
+    end
+`);
+        await commands.execute({ type: "TRIGGER_EVENT", eventName: "Go" });
+        await commands.execute({ type: "ADVANCE_TIME", amount: 1, unit: "hour" });
+
+        const served = worldState.getWorldState();
+        expect((served.World as any).npcs.map((n: any) => evaluateSerializedExpression(served, n.variables[0].value))).toEqual([11, 12]);
+    });
+});
+
 describe("a command that throws leaves nothing behind", () => {
     const BOOM = `
 world "T"

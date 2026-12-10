@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
-import type { AstNode } from 'langium';
-import { ChangeOccurrence, Code, CodeBlock, ChainTail, ConditionalBlock, ConstantExpression, StateValueDecl, Expression, ForStatement, FunctionCall, FunctionDeclaration, isBoolExpression, isBoolVal, isConstantExpression, isStateRefItem, isStateValueRef, isEvent, isEventRefItem, isFunctionCall, isGroupedExpression, isIntExpression, isIntToBoolExpression, isIntVal, isListLiteral, isMinusExpression, isNotExpression, isLocationRefItem, isCurrentPartyRefItem, isForeignRefItem, type ForeignRefItem, isFactionRefItem, isPartyRefItem, isRelationRefItem, isNpcRefItem, isObjectDeclaration, isObjectiveRefItem, isParentRefItem, isQuestExpressions, isQuestRef, isQuestRefItem, isRefChain, isReferenceExpression, isStringVal, isThisRefItem, isVariableRefItem, isWorldRefItem, LocationExit, Model, Objective, OnBlock, PrintStatement, Quest, QuestStatements, RefChain, ReferenceExpression, ReferenceKind, RemindStatement, ReturnStatement, SetStatement, VariableDeclaration } from '@dnd-language/index.js';
+import { AstUtils, type AstNode } from 'langium';
+import { ChangeOccurrence, Code, CodeBlock, ChainTail, ConditionalBlock, ConstantExpression, StateValueDecl, Expression, ForStatement, FunctionCall, FunctionDeclaration, isBoolExpression, isBoolVal, isConstantExpression, isStateRefItem, isStateValueRef, isEvent, isEventRefItem, isFunctionCall, isGroupedExpression, isIntExpression, isIntToBoolExpression, isIntVal, isListLiteral, isMinusExpression, isNotExpression, isLocationRefItem, isCurrentPartyRefItem, isForeignRefItem, type ForeignRefItem, isFactionRefItem, isPartyRefItem, isRelationRefItem, isNpcRefItem, isObjectDeclaration, isObjectiveRefItem, isParentRefItem, isQuestExpressions, isQuestRef, isQuestRefItem, isRefChain, isReferenceExpression, isStringVal, isThisRefItem, isVariableRef, isVariableRefItem,isWorldRefItem, LocationExit, Model, Objective, OnBlock, PrintStatement, Quest, QuestStatements, RefChain, ReferenceExpression, ReferenceKind, RemindStatement, ReturnStatement, SetStatement, VariableDeclaration } from '@dnd-language/index.js';
 import { Injectable } from '@nestjs/common';
 import { describeEntity, describeItem, indexInto } from './item-access.js';
 import { readPath, readPersistentValue } from './entity-reads.js';
@@ -21,6 +21,19 @@ import { assertValidStatusWrite, statusBlockFor, statusExpressionHolds, statusTr
 /** The address of `x . a . b` when `x` refers to the entity at `entity`. */
 function memberPath(entity: StatePath, chain: RefChain): StatePath {
     return [...entity, ...chain.rest.map(item => ({ kind: 'variable' as const, target: item.val.val.$refText }))];
+}
+
+/** A copy of each local a delayed body names: values stay as they are now, references (`: npc`, loop entities) stay live. */
+function capturedLocals(ctx: EvalContext, body: CodeBlock): Record<string, unknown> | undefined {
+    const locals: Record<string, unknown> = {};
+    for (const node of AstUtils.streamAllContents(body)) {
+        if (!isVariableRef(node)) continue;
+        const decl = node.val.ref;
+        const name = decl?.target ?? decl?.name ?? '';
+        // A world or entity variable is read from the saved state when the body runs.
+        if (decl && !nodeToStatePath(decl) && name in ctx.scope) locals[name] = structuredClone(ctx.scope[name]);
+    }
+    return Object.keys(locals).length ? locals : undefined;
 }
 
 /** A store into a member of a variable that holds a copy; `set` must not swallow it as "not an address". */
@@ -554,6 +567,7 @@ export class LangiumInterpreterService {
                     fireAtRound: ctx.clock + delayRounds,
                     pin,
                     bodyLocator,
+                    locals: c.body ? capturedLocals(ctx, c.body) : undefined,
                 });
                 break;
             }

@@ -196,7 +196,11 @@ export class CommandService {
         console.warn(`Reminder '${reminder.id}' effect body no longer resolves - skipping.`);
         continue;
       }
-      const ctx = this.newEvalContext(model, state.runtimeVariables, { firedReminders: firedFromBodies, events: allEvents, warnedNodes });
+      // The saved locals are laid over the runtime variables, cloned so a run cannot change what undo restores.
+      const scope = reminder.locals
+        ? Object.assign(Object.create(state.runtimeVariables), structuredClone(reminder.locals))
+        : state.runtimeVariables;
+      const ctx = this.newEvalContext(model, scope, { firedReminders: firedFromBodies, events: allEvents, warnedNodes });
       try {
         this.interpreterService.runCodeBlock(ctx, codeBlock);
         this.flushPendingWrites(ctx);
