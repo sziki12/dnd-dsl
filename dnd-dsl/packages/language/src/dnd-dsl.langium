@@ -209,7 +209,7 @@ Duration:
 
 //For Loops
 ForStatement:
-    'for' loopVar=LoopVariable 'in' source=RefChain 'do' body+=CodeBlock 'end';
+    'for' loopVar=LoopVariable 'in' source=RefChain 'do' (body+=CodeBlock)? 'end';
 LoopVariable infers VariableDeclaration:
     name=ID;
     
