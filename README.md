@@ -2,7 +2,7 @@
 
 A domain-specific language and web toolchain for running tabletop RPG campaigns.
 A Dungeon Master describes a world as text (locations, NPCs, quests, events, factions, functions, variables),
-and the app turns that text into a live, playable, editable campaign: an interpreter runs the rules,
+and the app turns that text into a live, playable, editable campaign: an interpreter runs the world's logic,
 a language server edits the source, and a web UI shows the world as maps and pages.
 
 **Tech:** TypeScript, [Langium](https://langium.org/), NestJS, React, Vite, Monaco + Language Server Protocol, WebSockets, Vitest.
@@ -73,9 +73,8 @@ Three independent npm projects (no root `package.json`, no shared `node_modules`
                                            <world>.state.json overlay beside the source
 ```
 
-The language package is mirrored (byte-copied) into the backend and frontend by `dnd-dsl/copy-files.cjs`,
-so both always run the exact same grammar and evaluators. See
-[docs/explanations/ARCHITECTURE.md](docs/explanations/ARCHITECTURE.md) for the full design.
+The language package is mirrored (byte-copied) into the backend and frontend by `dnd-dsl/copy-files.cjs` (runs on `npm run build` from the `dnd-dsl` project),
+so both always run the exact same grammar and evaluators.
 
 ## Getting started
 
@@ -85,13 +84,15 @@ Requires Node.js and npm.
 # 1. Language package: generate the parser, then mirror it into backend and frontend
 cd dnd-dsl
 npm install
-cd packages/language && npx langium generate && cd ../..
-node copy-files.cjs
+npm run langium:generate && npm run build
 
 # 2. Backend (http://localhost:3000)
 cd ../dnd-dsl-backend
 npm install
+# For localhost only
 npm run start:dev
+# Or to access from local network: 
+npm run start:dev -- --host
 
 # 3. Frontend (http://localhost:5173)
 cd ../dnd-dsl-frontend
@@ -100,10 +101,7 @@ npm run dev
 ```
 
 On first run the app asks for a **source folder** (any folder outside the repo). It holds your adventures as
-`<adventure>/<world>.dnd` files with their saved state. Pick one, create a world, and open `/editor`.
-
-After changing anything under `dnd-dsl/packages/language/src/`, re-run `npx langium generate` (only if the
-grammar changed) and `node copy-files.cjs`.
+`<adventure>/<world>.dnd` or `<adventure>/<world>/<filename>.dnd` files with their saved state. Pick one folder, create a world, and open `/editor`.
 
 ## Tests
 
