@@ -136,6 +136,31 @@ describe("what is not allowed", () => {
         `)).toEqual([]);
     });
 
+    test("a field in a variable's value, also after this/parent inside an object, is refused once", async () => {
+        const errors = await errorsFor(`${WORLD}
+            party "Crew"
+                let Label = npc "Aria" . name
+                let Lantern = object
+                    let Oil = 3
+                    let computed Tag = this . Oil + parent . name
+                end
+        `);
+        expect(errors.filter(e => e.includes("'.name' works in functions"))).toHaveLength(2);
+    });
+
+    test("a field in code, or a this/parent variable in a computed value, is allowed", async () => {
+        expect(await errorsFor(`${WORLD}
+            party "Crew"
+                let Gold = 5
+                let Lantern = object
+                    let computed Tag = this . W + parent . Gold
+                    let W = 1
+                end
+            function f
+                return npc "Aria" . name
+        `)).toEqual([]);
+    });
+
     test("`on change` of an item's variable", async () => {
         const errors = await errorsFor(`${WORLD}
             location "Other"

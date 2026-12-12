@@ -660,6 +660,10 @@ export class DndDslValidator {
         if (chain.indexes.length === 0 && ((isSetStatement(c) && c.target === chain) || (isChangeOccurrence(c) && c.target === chain))) {
             accept('error', `'.${chain.field}' is read-only and can't be a 'set'/'on change' target.`, { node: chain, property: 'field' });
         }
+        // The served-state evaluator the pages use for a variable's value has no notion of fields, an indexed one is reported in checkRefChainIndexes.
+        if (chain.indexes.length === 0 && this.isInsideEntityVariable(chain)) {
+            accept('error', `'.${chain.field}' works in functions, events, handlers, scripts and quest conditions, not in a variable's value.`, { node: chain, property: 'field' });
+        }
     }
 
     // Location.sublocations nests arbitrarily: every location of the tree, parents before their children.
