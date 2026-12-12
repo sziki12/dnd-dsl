@@ -93,12 +93,12 @@ describe("what cannot be indexed", () => {
         expect(errors.some(e => e.includes("Only a variable holding a list can be indexed"))).toBe(true);
     });
 
-    test("a collection field, for now", async () => {
+    test("a single-value field", async () => {
         const errors = await errorsFor(`${WORLD}
             event "E"
-                print quest "Q" . objectives[0]
+                print quest "Q" . name[0]
         `);
-        expect(errors.some(e => e.includes("'.objectives' cannot be indexed yet"))).toBe(true);
+        expect(errors.some(e => e.includes("'.name' is a single value, not a list"))).toBe(true);
     });
 
     test("a string, boolean or list literal as the index", async () => {

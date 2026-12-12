@@ -1,11 +1,12 @@
 import { useContext, useEffect, useRef, useState, type FormEvent } from 'react';
+import { BackendURL } from '../../contexts/BackendContext';
 import { DslContext } from '../../contexts/DslContext';
 import { MonacoContext } from '../../contexts/MonacoContext';
 import { button, call, Dialog, ErrorLine, errorText, field, Hint, panel, primary, row, type NamedState } from './file-ui';
 import FolderBrowser from './FolderBrowser';
 import { AdventureList, WorldForm } from './world-picker';
 
-type Action = 'open' | 'new' | 'saveAs' | 'saveState' | 'loadState' | 'folder';
+type Action = 'open' | 'new' | 'saveAs' | 'saveState' | 'loadState' | 'resetState' | 'folder';
 type Needs = 'folder' | 'world' | undefined;
 
 const MENU: ({ action: Action; label: string; needs: Needs } | 'separator')[] = [
@@ -15,6 +16,7 @@ const MENU: ({ action: Action; label: string; needs: Needs } | 'separator')[] = 
   'separator',
   { action: 'saveState', label: 'Save state as...', needs: 'world' },
   { action: 'loadState', label: 'Load state...', needs: 'world' },
+  { action: 'resetState', label: 'Reset state (keeps a backup)', needs: 'world' },
   'separator',
   { action: 'folder', label: 'Change source folder...', needs: undefined },
 ];
@@ -133,6 +135,14 @@ export default function FileMenu() {
     setMenuOpen(false);
     call('reveal', { method: 'POST' }).catch(e => window.alert(errorText(e)));
   };
+  // No confirmation: the reset can be undone and the replaced state is listed under Load state.
+  const reset = () => {
+    setMenuOpen(false);
+    const query = new URLSearchParams({ adventure: adventure!, world: world! });
+    fetch(`${BackendURL}/file/state/reset?${query}`, { method: 'POST' })
+      .then(response => { if (!response.ok) window.alert(`Could not reset the state (${response.status}).`); })
+      .catch(e => window.alert(errorText(e)));
+  };
   const unavailable = (needs: Needs) => (needs === 'folder' ? !sourceFolder : needs === 'world' ? !(adventure && world) : false);
 
   return (
@@ -157,7 +167,7 @@ export default function FileMenu() {
                   role="menuitem"
                   disabled={unavailable(item.needs)}
                   style={{ ...row, padding: '5px 14px', opacity: unavailable(item.needs) ? 0.5 : 1 }}
-                  onClick={() => choose(item.action)}
+                  onClick={() => item.action === 'resetState' ? reset() : choose(item.action)}
                 >
                   {item.label}
                 </button>

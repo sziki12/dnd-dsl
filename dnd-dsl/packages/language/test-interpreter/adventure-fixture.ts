@@ -32,8 +32,9 @@ export function server(settingsFile: string, root: string) {
         broadcastActiveWorld: (adventure: string, world: string) => sent.push(`active ${adventure}/${world}`),
         broadcastSourceFolder: (folder: string) => sent.push(`source ${folder}`),
         isController: () => true,
+        broadcastFilesChanged: () => sent.push("files"),
     };
-    const files = new FileService(settings);
+    const files = new FileService(settings, gateway as any);
     const worldState = new WorldStateService(interpreter);
     const commands = new CommandService(worldState, interpreter, gateway as any);
     const adventures = new AdventureService(settings, files, worldState, commands, gateway as any, new WorldRegistry(files, settings));

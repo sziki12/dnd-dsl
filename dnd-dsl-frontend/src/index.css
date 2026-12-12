@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* A phone held sideways: too little height to stack two panes. */
+@custom-variant short (@media (max-height: 500px));
+
 :root {
   --text: #6b6375;
   --text-h: #08060d;

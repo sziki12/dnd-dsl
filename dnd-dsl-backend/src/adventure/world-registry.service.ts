@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import fs from 'fs';
 import { DndDslParseError, parseWorld, stringifyNode } from '@dnd-cli/main.js';
 import { applyOverlayToServed } from '@dnd-language/evaluation/dnd-dsl-overlay.js';
 import { canonicalOverlayEntries } from '@dnd-language/evaluation/dnd-dsl-state-migration.js';
@@ -7,7 +6,7 @@ import type { ForeignWorlds } from '@dnd-language/evaluation/dnd-dsl-foreign.js'
 import { FileService } from '../file/file.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { predefinedFunctionsAsMap } from '../predefined/predefined-functions.js';
-import type { StateOverlayFile } from '../world-state/state-overlay.types.js';
+import { readStateFile } from '../world-state/state-file-store.js';
 import { listAdventures } from './adventure-store.js';
 
 type Read = ReturnType<ForeignWorlds['read']>;
@@ -47,11 +46,8 @@ export class WorldRegistry {
             const served = JSON.parse(stringifyNode(model));
             served.predefinedFunctions = predefinedFunctionsAsMap;
 
-            const statePath = this.fileService.getStateFilePath(adventure, world);
-            if (fs.existsSync(statePath)) {
-                const saved = JSON.parse(fs.readFileSync(statePath, 'utf-8')) as StateOverlayFile;
-                applyOverlayToServed(served, canonicalOverlayEntries(model, saved.entries ?? {}));
-            }
+            const saved = readStateFile(this.fileService.getStateFilePath(adventure, world));
+            if (saved) applyOverlayToServed(served, canonicalOverlayEntries(model, saved.entries ?? {}));
             return { served };
         } catch (e) {
             return { problem: `The world "${world}" cannot be read: ${describeError(e)}` };

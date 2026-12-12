@@ -1,7 +1,8 @@
 import { createContext, useRef } from 'react';
 
 export const BackendContext = createContext<any>(null);
-export const BackendURL = "http://127.0.0.1:3000"
+// The backend runs on the computer that served the page, which is not "localhost" on another device.
+export const BackendURL = `http://${window.location.hostname}:3000`
 
 export function BackendContextNode({ children }: { children: React.ReactNode }) {
 

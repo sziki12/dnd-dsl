@@ -15,3 +15,6 @@ createRoot(document.getElementById('root')!).render(
     <App />
   //</StrictMode>,
 )
+
+// Fetch the Monaco stack while the app is idle, so the first visit to the editor does not wait for the download.
+window.requestIdleCallback?.(() => void import('./monaco-runtime'))

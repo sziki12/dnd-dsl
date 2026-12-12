@@ -3,6 +3,7 @@ import { addEdge, Background, BackgroundVariant, Panel, ReactFlow, useEdgesState
 import ZoomInOutlinedIcon from '@mui/icons-material/ZoomInOutlined';
 import ZoomOutOutlinedIcon from '@mui/icons-material/ZoomOutOutlined';
 import FitScreenOutlinedIcon from '@mui/icons-material/FitScreenOutlined';
+import SaveOutlinedIcon from '@mui/icons-material/SaveOutlined';
 import { useNavigate } from 'react-router-dom';
 
 import MapNode from '../nodes/MapNode.js';
@@ -29,6 +30,9 @@ const EDGE_TYPES = { floating: FloatingEdge };
 const NODE_ORIGIN: [number, number] = [0.5, 0];
 const PRO_OPTIONS = { hideAttribution: true };
 const ZOOM_BUTTON_MS = 150;
+const SAVE_NOTE_MS = 2000;
+// Narrower than this, the hint would lie over the buttons and most of the map.
+const HINT_MIN_WIDTH = 560;
 
 const mapControlStyle: React.CSSProperties = {
   display: 'flex', alignItems: 'center', justifyContent: 'center', width: 26, height: 26, padding: 0,
@@ -251,23 +255,41 @@ const MapFlow = ({ scopeKey, legacyScopeKey, graph, mode, treeRoot, settings, se
   const zoomOut = useCallback(() => { userMovedRef.current = true; void reactFlow.zoomOut({ duration: ZOOM_BUTTON_MS }); }, [reactFlow]);
   const fit = useCallback(() => applyFrame(true), [applyFrame]);
 
+  const [saveNote, setSaveNote] = useState<'Saved' | 'Save failed' | null>(null);
   useEffect(() => {
-    if (!scopeKey || mode !== 'map') return;
+    if (!saveNote) return;
+    const timer = setTimeout(() => setSaveNote(null), SAVE_NOTE_MS);
+    return () => clearTimeout(timer);
+  }, [saveNote]);
 
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (!e.ctrlKey || e.key !== 's') return;
-      e.preventDefault();
+  const saveLayout = useCallback(async () => {
+    // Before the saved layout has arrived the positions are empty, and saving them would wipe it.
+    if (!scopeKey || !layoutReady) return;
+    try {
       // positionsRef is kept current by onNodeDragStop and the auto layout.
-      fetch(`${BackendURL}/file/layout/save?adventure=${adventure}&world=${world}&location=${encodeURIComponent(scopeKey)}`, {
+      const response = await fetch(`${BackendURL}/file/layout/save?adventure=${adventure}&world=${world}&location=${encodeURIComponent(scopeKey)}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(positionsRef.current),
       });
+      setSaveNote(response.ok ? 'Saved' : 'Save failed');
+    } catch {
+      setSaveNote('Save failed');
+    }
+  }, [scopeKey, layoutReady, adventure, world]);
+
+  useEffect(() => {
+    if (mode !== 'map') return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.key !== 's') return;
+      e.preventDefault();
+      void saveLayout();
     };
 
     window.addEventListener('keydown', handleKeyDown, true);
     return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [scopeKey, adventure, world, mode]);
+  }, [saveLayout, mode]);
 
   return (
     <div
@@ -360,18 +382,31 @@ const MapFlow = ({ scopeKey, legacyScopeKey, graph, mode, treeRoot, settings, se
               }} />
             )}
           </ViewportPortal>
-          <Panel position="bottom-right" style={{
-            background: 'var(--bg-panel)', border: '1px solid var(--bd-soft)', color: 'var(--fg-secondary)',
-            padding: '4px 10px', borderRadius: 4, fontSize: 11, fontFamily: 'var(--font-mono)',
-          }}>
-            {mode === 'map' ? 'Drag nodes · Scroll to zoom · Ctrl+S to save' : 'Tree layout · read-only'}
-          </Panel>
+          {containerSize.width >= HINT_MIN_WIDTH && (
+            <Panel position="bottom-right" style={{
+              background: 'var(--bg-panel)', border: '1px solid var(--bd-soft)', color: 'var(--fg-secondary)',
+              padding: '4px 10px', borderRadius: 4, fontSize: 11, fontFamily: 'var(--font-mono)',
+            }}>
+              {mode === 'map' ? 'Drag nodes · Scroll to zoom · Ctrl+S to save' : 'Tree layout · read-only'}
+            </Panel>
+          )}
           <Panel position="bottom-left" style={{
             display: 'flex', background: 'var(--bg-panel)', border: '1px solid var(--bd-soft)', borderRadius: 4, overflow: 'hidden',
           }}>
             <button type="button" title="Zoom in" style={mapControlStyle} onClick={zoomIn}><ZoomInOutlinedIcon style={{ fontSize: 16 }} /></button>
             <button type="button" title="Zoom out" style={mapControlStyle} onClick={zoomOut}><ZoomOutOutlinedIcon style={{ fontSize: 16 }} /></button>
             <button type="button" title="Fit the whole map" style={mapControlStyle} onClick={fit}><FitScreenOutlinedIcon style={{ fontSize: 16 }} /></button>
+            {mode === 'map' && scopeKey && (
+              <button
+                type="button"
+                style={{ ...mapControlStyle, width: 'auto', gap: 4, padding: '0 8px', fontSize: 11, fontFamily: 'var(--font-mono)' }}
+                disabled={!layoutReady}
+                onClick={() => void saveLayout()}
+              >
+                <SaveOutlinedIcon style={{ fontSize: 16 }} />
+                <span aria-live="polite">{saveNote ?? 'Save layout'}</span>
+              </button>
+            )}
           </Panel>
         </ReactFlow>
         </MapGroupContext.Provider>

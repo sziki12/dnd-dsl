@@ -1,5 +1,5 @@
 import { AstUtils, type AstNode } from "langium";
-import { isForeignRefItem, isLocationExit, isRefChain, type Model } from "../generated/ast.js";
+import { isForeignRefItem, isLocationExit, isRefChain, type ForeignRefItem, type Model } from "../generated/ast.js";
 import type { SerializedModel } from "./dnd-dsl-serialized-types.js";
 import { statePathToNode, type StatePath } from "./dnd-dsl-state-path.js";
 
@@ -26,9 +26,18 @@ export function foreignWorldNames(root: AstNode, ownWorld?: string): string[] {
     return [...names];
 }
 
-/** The state path of `kind "name" . member . member`. */
-export function foreignPath(kind: string, name: string, members: string[]): StatePath {
-    return [{ kind, name } as StatePath[number], ...members.map(target => ({ kind: 'variable', target }) as StatePath[number])];
+/** The state path of `kind "name" . member` or `-> "name" -> "sub" . member`; without a kind the names are locations. */
+export function foreignPath(head: ForeignRefItem, members: string[]): StatePath {
+    const kind = head.kind ?? 'location';
+    return [
+        ...[head.name, ...head.steps].map(name => ({ kind, name }) as StatePath[number]),
+        ...members.map(target => ({ kind: 'variable', target }) as StatePath[number]),
+    ];
+}
+
+/** `location "A" -> "B"`, for a message. */
+export function foreignEntityText(head: ForeignRefItem): string {
+    return `${head.kind ?? 'location'} "${[head.name, ...head.steps].join('" -> "')}"`;
 }
 
 /** Every name in `model` that points into another world and is not there. */
@@ -50,19 +59,19 @@ export function checkForeignReferences(model: Model, foreign: ForeignWorlds): Fo
             if (!served) continue;
             const chain = node.$container;
             const members = isRefChain(chain) ? chain.rest.map(item => item.val.val.$refText) : [];
-            if (!statePathToNode(served as unknown as Model, foreignPath(node.kind, node.name, []))) {
-                problems.push({ node, message: `World "${node.world}" has no ${node.kind} "${node.name}".` });
+            if (!statePathToNode(served as unknown as Model, foreignPath(node, []))) {
+                problems.push({ node, message: `World "${node.world}" has no ${foreignEntityText(node)}.` });
                 continue;
             }
             for (let i = 1; i <= members.length; i++) {
-                if (!statePathToNode(served as unknown as Model, foreignPath(node.kind, node.name, members.slice(0, i)))) {
-                    problems.push({ node, message: `The ${node.kind} "${node.name}" of world "${node.world}" has no variable ${members.slice(0, i).join(' . ')}.` });
+                if (!statePathToNode(served as unknown as Model, foreignPath(node, members.slice(0, i)))) {
+                    problems.push({ node, message: `The ${foreignEntityText(node)} of world "${node.world}" has no variable ${members.slice(0, i).join(' . ')}.` });
                     break;
                 }
             }
         } else if (isLocationExit(node) && node.foreignWorld !== undefined) {
             if (node.foreignWorld === model.World.name) {
-                problems.push({ node, message: `That is this world: lead to the location itself, without 'world "${node.foreignWorld}"'.` });
+                problems.push({ node, message: `That is this world: write world -> "${node.foreignPath.join('" -> "')}".` });
                 continue;
             }
             const served = servedOf(node.foreignWorld, node);

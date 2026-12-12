@@ -19,7 +19,7 @@ export type PredefinedSignature = {
 };
 
 export const PREDEFINED_SIGNATURES: PredefinedSignature[] = [
-    { name: 'randomfv', params: ['min', 'max'], description: 'Returns a random integer between min and max (inclusive).' },
+    { name: 'random', params: ['min', 'max'], description: 'Returns a random integer between min and max (inclusive).' },
 
     { name: 'length', params: ['list'], description: 'Number of items in the list.' },
     { name: 'isEmpty', params: ['list'], description: 'Whether the list has no items.' },

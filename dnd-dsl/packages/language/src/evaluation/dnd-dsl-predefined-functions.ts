@@ -153,7 +153,7 @@ export function shuffle(list: unknown): unknown[] {
 //////////////////////
 //General functions//
 /////////////////////
-export function randomfv(min: number, max: number): number {
+export function random(min: number, max: number): number {
     return Math.floor(Math.random() * (max - min + 1)) + min;
 }
 
@@ -161,5 +161,5 @@ export function randomfv(min: number, max: number): number {
 export const PREDEFINED_FUNCTIONS: Record<string, (...args: any[]) => unknown> = {
     length, isEmpty, contains, indexOf, at, first, last, sum, min, max, join, slice,
     pickRandom, append, prepend, insertAt, removeAt, remove, concat, reverse, sort,
-    unique, shuffle, randomfv,
+    unique, shuffle, random,
 };

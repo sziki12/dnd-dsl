@@ -1,7 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
 import fs from 'fs';
 import path from 'path';
-import { isUsableFolderName } from '../image/map-image-store.js';
+import { isUsableFolderName } from '../common/safe-segment.js';
+import type { StateOverlayFile } from '../world-state/state-overlay.types.js';
 
 // Disk layout: a world is <root>/<adventure>/<world>.dnd, or a folder <root>/<adventure>/<world>/ whose .dnd files are
 // equal parts of it. Beside the world, in both cases: <world>.state.json, .layout.json, .mapview.json, its named states
@@ -11,13 +12,26 @@ import { isUsableFolderName } from '../image/map-image-store.js';
 export type AdventureEntry = { name: string; worlds: string[] };
 export type WorldRef = { adventure: string; world: string };
 
-const WORLD_SIDECARS = ['.state.json', '.layout.json', '.mapview.json'];
+const SIDECARS = { state: '.state.json', layout: '.layout.json', mapview: '.mapview.json' };
+const WORLD_SIDECARS = Object.values(SIDECARS);
 
 /** A problem the caller caused (bad name, already exists, missing): Nest answers it with a 400 and this message. */
 export class AdventureError extends BadRequestException {}
 
 export function assertName(kind: string, name: unknown): asserts name is string {
     if (!isUsableFolderName(name)) throw new AdventureError(`"${String(name)}" is not a usable ${kind} name.`);
+}
+
+/** An adventure's folder. Every path under the source folder is built from a checked name, so none can leave it. */
+export function adventureDir(root: string, adventure: unknown): string {
+    assertName('adventure', adventure);
+    return path.join(root, adventure);
+}
+
+/** A file kept beside a world: its saved state, map layout or map view settings. */
+export function sidecarPath(root: string, ref: WorldRef, kind: keyof typeof SIDECARS): string {
+    assertName('world', ref.world);
+    return path.join(adventureDir(root, ref.adventure), `${ref.world}${SIDECARS[kind]}`);
 }
 
 const DND = '.dnd';
@@ -58,6 +72,16 @@ export function worldFilePath(root: string, ref: WorldRef, fileName: string | un
     const found = files.find(file => path.basename(file) === fileName);
     if (!found) throw new AdventureError(`${ref.world} has no file "${fileName}".`);
     return found;
+}
+
+/** The text of one of a world's files, with its name. */
+export function readWorldFile(root: string, ref: WorldRef, fileName: string | undefined): { name: string; content: string } {
+    const file = worldFilePath(root, ref, fileName);
+    return { name: path.basename(file), content: fs.readFileSync(file, 'utf-8') };
+}
+
+export function writeWorldFile(root: string, ref: WorldRef, fileName: string | undefined, content: string): void {
+    fs.writeFileSync(worldFilePath(root, ref, fileName), content, 'utf-8');
 }
 
 const worldExists = (root: string, ref: WorldRef) =>
@@ -170,6 +194,11 @@ export function copyWorld(root: string, from: WorldRef, to: WorldRef, rewrite: (
 export const statesDir = (root: string, { adventure, world }: WorldRef) => path.join(root, adventure, `${world}.states`);
 
 export type NamedState = { name: string; savedAt: string };
+
+/** Whether a reset should keep a named copy of this state before replacing it. */
+export function hasStateToKeep({ entries, clock, reminders, firedReminders }: StateOverlayFile): boolean {
+    return Object.keys(entries).length > 0 || !!clock || !!reminders?.length || !!firedReminders?.length;
+}
 
 export function saveNamedState(dir: string, name: string, content: unknown): void {
     assertName('state', name);

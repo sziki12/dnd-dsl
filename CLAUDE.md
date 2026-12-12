@@ -110,11 +110,21 @@ equal `.dnd` files, see the multi-file note below) and its `<world>.state.json` 
   interpreter reads through `ctx.foreign` (`readForeign`, built on `readPersistentValue`); the snapshot is as of this world's
   load and one level deep. Read-only: the validator refuses writing, `on change`, and reading inside a variable's value
   (the pages evaluate those from the served state, which holds this world only); reads work in functions, events, handlers,
-  scripts and quest conditions. Collections and sublocation steps of another world are not readable yet.
+  scripts and quest conditions. A location of another world is a path from its top, `world "Other" -> "A" -> "B" . Var`
+  (the other kinds keep `. npc "Ann"`; there is no `. location`), and an exit's target is written the same way.
+  Collections of another world are not readable yet.
+- `world -> "A" -> "B"` is the same path in this world (`LocationRefItem.isRooted`, `LocationExit.isRooted`): its first
+  name links only among the top-level locations (`isRootName` in `scope-provider.ts`), so it reaches a top-level location
+  that a nearer sublocation of the same name hides from `location "A"`. Everything past the parser sees a plain
+  `LocationRefItem`.
 - Every quest and objective has a built-in `let Status` variable, added to the parsed model right after
   each parse by `builtin-status.ts` (a parser wrapper in `dnd-dsl-module.ts`); its rules live in
   `evaluation/dnd-dsl-status.ts`. It is a normal variable for linking, `set` and `on change`, so code
   that reads a variable's `value` must evaluate it, not assume a string.
+- A local variable holds a **copy**: `let n = npc "Ann"` is a snapshot, and storing into `n . x` is refused. A typed
+  local or parameter (`let n: npc = ...`, `param x: npc`; npc/faction/party/quest/objective/location) holds a
+  **reference** (the interpreter's `LoopEntityHandle`, as a `for` variable does), so reads are live and writes reach the
+  entity; `set n = ...` re-points it. Saved state cannot be typed this way.
 - A chain's head is `chainHead(chain)` (`evaluation/dnd-dsl-state-path.ts`), not `chain.first`: after a step down
   to a child (`location "A" -> "B"`, `quest "Q" . objectives "O"`) the head is the last step, so every reader of a
   chain goes through that helper. Steps live in `RefChain` itself; a trailing repetition at the end of a head rule
@@ -140,16 +150,19 @@ equal `.dnd` files, see the multi-file note below) and its `<world>.state.json` 
   `useLocationIndex()` gives pages the `LocationIndex` (path, key and legacy key of every location).
 - `packages/cli/src/main.ts` exports `parseModel()` and `DndDslParseError` (used by the backend).
 
-### Three expression evaluators (intentional parallel implementations)
+### Two expression evaluators (intentional parallel implementations)
 They share operator logic via `packages/language/src/evaluation/dnd-dsl-expression-operations.ts`
 but are otherwise separate:
 1. **Backend** `LangiumInterpreterService.evaluateExpression` — walks the **live AST**, has
    side effects (runs functions, fires events), drives `/command/*`.
-2. **Canonical** `evaluation/dnd-dsl-value-evaluator.ts` `evaluateSerializedExpression` —
-   pure, operates on the **serialized JSON** model.
-3. **Frontend** `common/expression-evaluator.ts` — pure, serialized JSON, UI-shaped result.
+2. **Canonical** `evaluation/dnd-dsl-value-evaluator.ts` `evaluateSerializedExpression(model?, expr, options?)` —
+   pure, operates on the **served JSON** model; used by the backend (strict, plain records) and the frontend.
+   The frontend `common/expression-evaluator.ts` is only a wrapper: `lenient: true` (a failing node is
+   `undefined`, because it runs during render) and `objectOf` (builds the `SerialisedObjectDeclaration`
+   the pages render, computed members left unevaluated). Every object result, including a raw record
+   an overlay write stored, goes through `objectOf`. Without a model, references are `undefined`.
 
-When changing evaluation semantics, update all three (or the shared ops file).
+When changing evaluation semantics, update both (or the shared ops file).
 
 ### State model
 - The parsed world is immutable. Runtime mutation lives in a `<world>.state.json`

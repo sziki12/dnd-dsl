@@ -44,6 +44,7 @@ export const DslEditor = () => {
   // reparse actually landed (a parse error leaves the file saved but the served
   // worldState on the last-good version, which is otherwise silent).
   const [saveStatus, setSaveStatus] = useState<{ ok: boolean; errors?: string[] } | null>(null);
+  const [starting, setStarting] = useState(true);
 
   useEffect(() => {
     if (!saveStatus) return;
@@ -93,7 +94,7 @@ export const DslEditor = () => {
       return
 
     if (containerRef.current) {
-        monacoContext.startEditor(containerRef.current, entityActions);
+        void monacoContext.startEditor(containerRef.current, entityActions).finally(() => setStarting(false));
     }
     console.log('Editor handleKeyDown registered');
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -115,6 +116,11 @@ export const DslEditor = () => {
   return (
     <div style={{ position: 'relative', height: '100%', width: '100%' }}>
       <div ref={containerRef} className='h-full w-full' />
+      {starting && (
+        <div role='status' className='npc-stub' style={{ position: 'absolute', top: 24, left: 0, right: 0, zIndex: 10 }}>
+          Loading editor...
+        </div>
+      )}
       {showMerged && mergedError && (
         <div style={{
           position: 'absolute', top: 40, right: 24, zIndex: 10, maxWidth: 320,

@@ -1,159 +1,43 @@
 import { randomUUID } from 'crypto';
-import type { AstNode } from 'langium';
-import {
-    ChangeOccurrence,
-    Code,
-    CodeBlock,
-    ChainTail,
-    ConditionalBlock,
-    ConstantExpression,
-    StateValueDecl,
-    Expression,
-    ForStatement,
-    FunctionCall,
-    FunctionDeclaration,
-    isBoolExpression,
-    isBoolVal,
-    isConstantExpression,
-    isStateRefItem,
-    isStateValueRef,
-    isEvent,
-    isEventRefItem,
-    isFunctionCall,
-    isGroupedExpression,
-    isIntExpression,
-    isIntToBoolExpression,
-    isIntVal,
-    isListLiteral,
-    isMinusExpression,
-    isNotExpression,
-    isLocation,
-    isLocationRefItem,
-    isFaction,
-    isCurrentPartyRefItem,
-    isForeignRefItem,
-    type ForeignRefItem,
-    isFactionRefItem,
-    isParty,
-    isPartyRefItem,
-    isRelation,
-    isRelationRefItem,
-    isNpc,
-    isNpcRefItem,
-    isObjectDeclaration,
-    isObjective,
-    isObjectiveRefItem,
-    isParentRefItem,
-    isQuest,
-    isQuestExpressions,
-    isQuestRef,
-    isQuestRefItem,
-    isRefChain,
-    isReferenceExpression,
-    isStringVal,
-    isThisRefItem,
-    isVariableRefItem,
-    isWorld,
-    isWorldRefItem,
-    LocationExit,
-    Model,
-    Objective,
-    OnBlock,
-    RelationRefItem,
-    RelationVarEnd,
-    Npc,
-    Faction,
-    PrintStatement,
-    Quest,
-    QuestStatements,
-    RefChain,
-    ReferenceExpression,
-    RemindStatement,
-    ReturnStatement,
-    SetStatement,
-    VariableDeclaration,
-} from '@dnd-language/index.js';
+import { AstUtils, type AstNode } from 'langium';
+import { ChangeOccurrence, Code, CodeBlock, ChainTail, ConditionalBlock, ConstantExpression, StateValueDecl, Expression, ForStatement, FunctionCall, FunctionDeclaration, isBoolExpression, isBoolVal, isConstantExpression, isStateRefItem, isStateValueRef, isEvent, isEventRefItem, isFunctionCall, isGroupedExpression, isIntExpression, isIntToBoolExpression, isIntVal, isListLiteral, isMinusExpression, isNotExpression, isLocationRefItem, isCurrentPartyRefItem, isForeignRefItem, type ForeignRefItem, isFactionRefItem, isPartyRefItem, isRelationRefItem, isNpcRefItem, isObjectDeclaration, isObjectiveRefItem, isParentRefItem, isQuestExpressions, isQuestRef, isQuestRefItem, isRefChain, isReferenceExpression, isStringVal, isThisRefItem, isVariableRef, isVariableRefItem,isWorldRefItem, LocationExit, Model, Objective, OnBlock, PrintStatement, Quest, QuestStatements, RefChain, ReferenceExpression, ReferenceKind, RemindStatement, ReturnStatement, SetStatement, VariableDeclaration } from '@dnd-language/index.js';
 import { Injectable } from '@nestjs/common';
+import { describeEntity, describeItem, indexInto } from './item-access.js';
+import { readPath, readPersistentValue } from './entity-reads.js';
+import { statusKindOf, statusOf, statusOwner, statusPathOf } from './status-access.js';
+import { currentPartyMemberPath, currentPartyNode, entityNameOf, hasVariableEnd, isCurrentPartyPointer, namedParty, readCurrentParty, relationExists, relationFactPath, relationMatches } from './entity-queries.js';
+import { EvalContext, LoopEntityHandle, MAX_CASCADE_DEPTH, ReturnSignal, RuntimeScope, cascadeDepth, isLoopEntityHandle, makeEntityHandle, warn } from './eval-context.js';
+export type { EvalContext, InterpreterEvent } from './eval-context.js';
 import { predefinedFunctionsAsMap } from '../predefined/predefined-functions';
-import { findRelation, queryEnd, refName, relationTarget } from '@dnd-language/evaluation/dnd-dsl-relations.js';
-import { foreignPath, type ForeignWorlds } from '@dnd-language/evaluation/dnd-dsl-foreign.js';
-import { CURRENT_PARTY_MEMBER, currentPartyPath, isHiddenVariable, resolveCurrentPartyName } from '@dnd-language/evaluation/dnd-dsl-party.js';
+import { foreignEntityText, foreignPath } from '@dnd-language/evaluation/dnd-dsl-foreign.js';
+import { currentPartyPath, isHiddenVariable } from '@dnd-language/evaluation/dnd-dsl-party.js';
 import { chainHead, encodeStatePath, nodeToStatePath, parentOwningObject, statePathToNode, unwrapExpression, type ChainHead, type OwningObject, type StatePath } from '@dnd-language/evaluation/dnd-dsl-state-path.js';
 import { getPredefinedSignature } from '@dnd-language/evaluation/dnd-dsl-predefined-signatures.js';
-import { buildVariablesRecord, evaluateSerializedExpression } from '@dnd-language/evaluation/dnd-dsl-value-evaluator.js';
-import type { SerializedModel } from '@dnd-language/evaluation/dnd-dsl-serialized-types.js';
 import { durationToRounds } from '@dnd-language/evaluation/dnd-dsl-clock.js';
-import { applyArithmetic, applyComparison, applyIndex, applyLogical, applyMinus, applyNot, NAMED_COLLECTION_FIELDS, negatableBool, replaceAtIndexes, signedInt } from '@dnd-language/evaluation/dnd-dsl-expression-operations.js';
-import { computeRemindBodyLocator, type FiredReminder, type ScheduledReminder } from '@dnd-language/evaluation/dnd-dsl-reminders.js';
-import { assertValidStatusWrite, objectiveStatusPath, questStatusPath, STATUS_VARIABLE, statusBlockFor, statusExpressionHolds, statusOrDefault, statusTransition, type StatusAction, type StatusBlock, type StatusKind } from '@dnd-language/evaluation/dnd-dsl-status.js';
+import { applyArithmetic, applyComparison, applyLogical, applyMinus, applyNot, minusUndefinedReason, negatableBool, replaceAtIndexes, signedInt, undefinedReason } from '@dnd-language/evaluation/dnd-dsl-expression-operations.js';
+import { computeRemindBodyLocator, type FiredReminder } from '@dnd-language/evaluation/dnd-dsl-reminders.js';
+import { assertValidStatusWrite, statusBlockFor, statusExpressionHolds, statusTransition, type StatusAction, type StatusBlock } from '@dnd-language/evaluation/dnd-dsl-status.js';
 
-type RuntimeScope = Record<string, any>;
-
-/** How many handler / quest-block frames may nest before it is treated as a loop. */
-const MAX_CASCADE_DEPTH = 50;
-
-/** 
- * A `print` or a persistent write, recorded in `EvalContext.events` in the order it ran
- **/
-export type InterpreterEvent =
-    | { kind: 'print'; value: unknown; depth: number }
-    | { kind: 'write'; path: StatePath; value: unknown; depth: number }
-    | { kind: 'trigger'; eventName: string; depth: number }
-    | { kind: 'handler'; label: string; depth: number };
-
-/**
- * `worldState` is the current, overlay-applied JSON world state (WorldStateService.getWorldState()), used to resolve persistent RefChain-s
- * `scope` is the local/function runtime scope
- * `clock`/`reminders` back RemindStatement scheduling
- * `model` is the loaded live AST
- * `pendingOverlayWrites` collects entity-variable
- *  writes from `set` / assignment for the caller to flush
- * `triggeredEvents` guards against `trigger` recursion
- * `firedReminders` collects `remind` statements with no `after` clause, which fire the instant they run rather than entering the time queue
- * `events` collects `print`s and writes, in execution order, for the caller to surface.
- */
-export type EvalContext = {
-    scope: RuntimeScope;
-    worldState: SerializedModel;
-    clock: number;
-    reminders: ScheduledReminder[];
-    model?: Model;
-    pendingOverlayWrites?: { path: StatePath; value: unknown }[];
-    triggeredEvents?: Set<string>;
-    firedReminders?: FiredReminder[];
-    events?: InterpreterEvent[];
-    changeHandlers?: Map<string, OnBlock[]>;
-    triggerHandlers?: Map<string, OnBlock[]>;
-    firedHandlers?: Set<OnBlock>;
-    handlerDepth?: number;
-    thisEntity?: OwningObject;
-    parentEntity?: OwningObject;
-    /** The other worlds of the adventure this world reads. */
-    foreign?: ForeignWorlds;
-};
-
-class ReturnSignal {
-    constructor(public readonly value: any) {}
+/** The address of `x . a . b` when `x` refers to the entity at `entity`. */
+function memberPath(entity: StatePath, chain: RefChain): StatePath {
+    return [...entity, ...chain.rest.map(item => ({ kind: 'variable' as const, target: item.val.val.$refText }))];
 }
 
-/**
- * What a `for x in <collection> do ... end` loop variable is bound to for one
- * ENTITY-collection element (npc/location/quest/objective/sublocation - anything with
- * its own `.variables`). Deliberately just a StatePath, not a live AST node reference:
- * the element is a real, normally-positioned node, so `nodeToStatePath` on it already
- * produces the correct persistent address - no new addressing scheme needed, and no
- * circular AST reference ends up in `ctx.scope`/`ctx.events` (which would break
- * `print x` - the frontend JSON.stringifies printed values). `x.member`'s member name
- * is read from the reference's raw `$refText`, never `.ref` - see
- * DndScopeProvider.getMemberScope's loop-variable branch, which links `.member` to a
- * permissive placeholder that carries no real information beyond letting the
- * reference resolve at all.
- */
-type LoopEntityHandle = { readonly __loopEntity: true; readonly path: StatePath };
-
-function isLoopEntityHandle(value: unknown): value is LoopEntityHandle {
-    return typeof value === 'object' && value !== null && (value as { __loopEntity?: unknown }).__loopEntity === true;
+/** A copy of each local a delayed body names: values stay as they are now, references (`: npc`, loop entities) stay live. */
+function capturedLocals(ctx: EvalContext, body: CodeBlock): Record<string, unknown> | undefined {
+    const locals: Record<string, unknown> = {};
+    for (const node of AstUtils.streamAllContents(body)) {
+        if (!isVariableRef(node)) continue;
+        const decl = node.val.ref;
+        const name = decl?.target ?? decl?.name ?? '';
+        // A world or entity variable is read from the saved state when the body runs.
+        if (decl && !nodeToStatePath(decl) && name in ctx.scope) locals[name] = structuredClone(ctx.scope[name]);
+    }
+    return Object.keys(locals).length ? locals : undefined;
 }
+
+/** A store into a member of a variable that holds a copy; `set` must not swallow it as "not an address". */
+class CopyWriteError extends Error {}
 
 @Injectable()
 export class LangiumInterpreterService {
@@ -180,22 +64,18 @@ export class LangiumInterpreterService {
             return applyNot(this.evaluateExpression(ctx, expression.exp));
         }
         if (isMinusExpression(expression)) {
-            return applyMinus(this.evaluateExpression(ctx, expression.exp));
+            const value = this.evaluateExpression(ctx, expression.exp);
+            return this.reported(ctx, expression, applyMinus(value), () => minusUndefinedReason(value));
         }
         if (isIntExpression(expression)) {
-            return applyArithmetic(
-                expression.operator,
-                this.evaluateExpression(ctx, expression.left),
-                this.evaluateExpression(ctx, expression.right),
-            );
+            const left = this.evaluateExpression(ctx, expression.left);
+            const right = this.evaluateExpression(ctx, expression.right);
+            return this.reported(ctx, expression, applyArithmetic(expression.operator, left, right), () => undefinedReason(expression.operator, left, right));
         }
         if (isIntToBoolExpression(expression)) {
-            return applyComparison(
-                expression.operator,
-                this.evaluateExpression(ctx, expression.left),
-                this.evaluateExpression(ctx, expression.right),
-                expression.negated,
-            );
+            const left = this.evaluateExpression(ctx, expression.left);
+            const right = this.evaluateExpression(ctx, expression.right);
+            return this.reported(ctx, expression, applyComparison(expression.operator, left, right, expression.negated), () => undefinedReason(expression.operator, left, right));
         }
         if (isBoolExpression(expression)) {
             return applyLogical(
@@ -212,6 +92,15 @@ export class LangiumInterpreterService {
         throw new Error(`Unhandled expression type: ${expression.$type}`);
     }
 
+    /** Passes `value` on, warning first when it is nothing for a reason the operator can name. */
+    private reported(ctx: EvalContext, node: AstNode, value: any, reason: () => string | undefined): any {
+        if (value === undefined) {
+            const why = reason();
+            if (why) warn(ctx, node, why);
+        }
+        return value;
+    }
+
     /** 
      *  Resolves a RefChain to its StatePath using only its own AST structure, no EvalContext needed.
      *  Everything resolveRefChainToStatePath does except the for-loop-bound-entity runtime fallback, 
@@ -226,7 +115,7 @@ export class LangiumInterpreterService {
         if (isForeignRefItem(head)) throw new Error(`Another world can only be read for now.`);
         if (isCurrentPartyRefItem(head)) {
             // Only the pointer has a fixed address; which party the rest names is only known when the code runs.
-            if (this.isCurrentPartyPointer(chain)) return currentPartyPath();
+            if (isCurrentPartyPointer(chain)) return currentPartyPath();
             throw new Error(`The current party has no fixed address; name the party: party "Name"`);
         }
         if (chain.rest.length === 0
@@ -255,7 +144,7 @@ export class LangiumInterpreterService {
         if (isQuestExpressions(expression)) {
             const entity = expression.target.val.ref;
             if (!entity) throw new Error(`Unresolved quest/objective ref: ${expression.target.val.$refText}`);
-            return statusExpressionHolds(expression.$type, this.statusOf(ctx, entity));
+            return statusExpressionHolds(expression.$type, statusOf(ctx, entity));
         }
     /*
         TODO LocationChain
@@ -301,7 +190,7 @@ export class LangiumInterpreterService {
         let value = this.evaluateFirstSegment(ctx, chain);
         for (let tail = chain.next; tail; tail = tail.next) value = this.evaluateTail(ctx, value, tail);
         // A bare entity item (`quest "Q" . objectives[0]`) reads as that entity's variables, as `quest "Q"` does.
-        return isLoopEntityHandle(value) ? this.readPath(ctx, value.path) : value;
+        return isLoopEntityHandle(value) ? readPath(ctx, value.path) : value;
     }
 
     /** The head, members and field, then the indexes that follow them. */
@@ -322,16 +211,16 @@ export class LangiumInterpreterService {
     private readMembers(ctx: EvalContext, item: unknown, names: string[]): unknown {
         if (isLoopEntityHandle(item)) {
             const path: StatePath = [...item.path, ...names.map(target => ({ kind: 'variable' as const, target }))];
-            const value = this.readPath(ctx, path);
+            const value = readPath(ctx, path);
             if (value === undefined && !statePathToNode(ctx.worldState as unknown as Model, path)) {
-                throw new Error(`'${names.join('.')}' is not a variable of ${this.describeEntity(item)}.`);
+                throw new Error(`'${names.join('.')}' is not a variable of ${describeEntity(item)}.`);
             }
             return value;
         }
         let current = item;
         for (const name of names) {
             if (typeof current !== 'object' || current === null) {
-                throw new Error(`Cannot read '.${name}' of ${this.describeItem(current)}.`);
+                throw new Error(`Cannot read '.${name}' of ${describeItem(current)}.`);
             }
             current = (current as Record<string, unknown>)[name];
         }
@@ -340,9 +229,9 @@ export class LangiumInterpreterService {
 
     /** `. field` off an entity item (`.name`, `.objectives`, ...). */
     private readField(ctx: EvalContext, item: unknown, field: string): unknown {
-        if (!isLoopEntityHandle(item)) throw new Error(`'.${field}' can only be read off an entity, not ${this.describeItem(item)}.`);
+        if (!isLoopEntityHandle(item)) throw new Error(`'.${field}' can only be read off an entity, not ${describeItem(item)}.`);
         const node = ctx.model ? statePathToNode(ctx.model, item.path) : undefined;
-        if (!node) throw new Error(`Cannot find ${this.describeEntity(item)} to read '.${field}' from.`);
+        if (!node) throw new Error(`Cannot find ${describeEntity(item)} to read '.${field}' from.`);
         return this.fieldValueOf(ctx, node as AstNode, field);
     }
 
@@ -350,47 +239,9 @@ export class LangiumInterpreterService {
     private applyIndexes(ctx: EvalContext, value: unknown, indexes: Expression[], field?: string): unknown {
         let current = value;
         indexes.forEach((expression, position) => {
-            current = this.indexInto(current, this.evaluateExpression(ctx, expression), position === 0 ? field : undefined);
+            current = indexInto(current, this.evaluateExpression(ctx, expression), position === 0 ? field : undefined);
         });
         return current;
-    }
-
-    private indexInto(list: unknown, index: unknown, field: string | undefined): unknown {
-        if (typeof index === 'string' && field && NAMED_COLLECTION_FIELDS.has(field)) {
-            return this.itemByName(list, index, field);
-        }
-        return applyIndex(list, index);
-    }
-
-    /** A missing name is nearly always a typo, so unlike a position past the end it is an error, not nothing. */
-    private itemByName(items: unknown, name: string, field: string): unknown {
-        if (!Array.isArray(items)) throw new Error(`Only a collection can be indexed by name, not ${this.describeItem(items)}.`);
-        const found = items.find(item => this.itemName(item) === name);
-        if (found === undefined) {
-            const available = items.map(item => this.itemName(item)).filter((n): n is string => n !== undefined);
-            throw new Error(`There is no item named "${name}" in '.${field}'. Available: ${available.length > 0 ? available.join(', ') : '(none)'}.`);
-        }
-        return found;
-    }
-
-    private itemName(item: unknown): string | undefined {
-        if (typeof item === 'string') return item;
-        if (isLoopEntityHandle(item)) {
-            const last = item.path[item.path.length - 1];
-            return last && 'name' in last ? last.name : undefined;
-        }
-        const name = (item as { name?: unknown } | null)?.name;
-        return typeof name === 'string' ? name : undefined;
-    }
-
-    private describeEntity(handle: LoopEntityHandle): string {
-        const last = handle.path[handle.path.length - 1];
-        return last && 'name' in last ? `${last.kind} "${last.name}"` : 'that entity';
-    }
-
-    private describeItem(value: unknown): string {
-        if (value === undefined || value === null) return 'nothing';
-        return typeof value === 'string' ? JSON.stringify(value) : Array.isArray(value) ? 'a list' : typeof value === 'object' ? 'a record' : String(value);
     }
 
     private evaluateRefChainBase(ctx: EvalContext, chain: RefChain): any {
@@ -404,58 +255,58 @@ export class LangiumInterpreterService {
             throw new Error(`RefChain heads of kind '${head.$type}' are not supported yet`);
         }
 
-        if (isCurrentPartyRefItem(head)) return this.readCurrentParty(ctx, chain);
+        if (isCurrentPartyRefItem(head)) return readCurrentParty(ctx, chain);
 
         if (chain.rest.length === 0) {
             if (isLocationRefItem(head)) {
                 const loc = head.val.val.ref;
                 if (!loc) throw new Error(`Unresolved location ref: ${head.val.val.$refText}`);
-                return this.readPath(ctx, nodeToStatePath(loc)!);
+                return readPath(ctx, nodeToStatePath(loc)!);
             }
             if (isQuestRefItem(head)) {
                 const q = head.val.val.ref;
                 if (!q) throw new Error(`Unresolved quest ref: ${head.val.val.$refText}`);
-                return this.readPath(ctx, [{ kind: 'quest', name: q.name }]);
+                return readPath(ctx, [{ kind: 'quest', name: q.name }]);
             }
             if (isObjectiveRefItem(head)) {
                 const o = head.val.val.ref;
                 if (!o) throw new Error(`Unresolved objective ref: ${head.val.val.$refText}`);
-                return this.readPath(ctx, nodeToStatePath(o)!);
+                return readPath(ctx, nodeToStatePath(o)!);
             }
             if (isNpcRefItem(head)) {
                 const n = head.val.val.ref;
                 if (!n) throw new Error(`Unresolved npc ref: ${head.val.val.$refText}`);
-                return this.readPath(ctx, [{ kind: 'npc', name: n.name }]);
+                return readPath(ctx, [{ kind: 'npc', name: n.name }]);
             }
             if (isFactionRefItem(head)) {
                 const f = head.val.val.ref;
                 if (!f) throw new Error(`Unresolved faction ref: ${head.val.val.$refText}`);
-                return this.readPath(ctx, [{ kind: 'faction', name: f.name }]);
+                return readPath(ctx, [{ kind: 'faction', name: f.name }]);
             }
             if (isPartyRefItem(head)) {
                 const p = head.val.val.ref;
                 if (!p) throw new Error(`Unresolved party ref: ${head.val.val.$refText}`);
-                return this.readPath(ctx, [{ kind: 'party', name: p.name }]);
+                return readPath(ctx, [{ kind: 'party', name: p.name }]);
             }
-            if (isRelationRefItem(head)) return this.relationExists(ctx, head);
+            if (isRelationRefItem(head)) return relationExists(ctx, head);
             if (isThisRefItem(head)) {
                 if (!ctx.thisEntity) throw new Error(`'this' is not available here`);
                 if (isEvent(ctx.thisEntity)) throw new Error(`Cannot read 'this' as a value when it refers to an Event`);
                 const path = nodeToStatePath(ctx.thisEntity);
                 if (!path) throw new Error(`'this' has no persistent address here`);
-                return this.readPath(ctx, path);
+                return readPath(ctx, path);
             }
             if (isParentRefItem(head)) {
                 if (!ctx.parentEntity) throw new Error(`'parent' is not available here`);
                 if (isEvent(ctx.parentEntity)) throw new Error(`Cannot read 'parent' as a value when it refers to an Event`);
                 const path = nodeToStatePath(ctx.parentEntity);
                 if (!path) throw new Error(`'parent' has no persistent address here`);
-                return this.readPath(ctx, path);
+                return readPath(ctx, path);
             }
         }
 
-        if (isRelationRefItem(head) && chain.rest.length === 1 && this.hasVariableEnd(head)) {
-            return this.readPath(ctx, [...this.relationFactPath(ctx, head), { kind: 'variable', target: chain.rest[0].val.val.$refText }]);
+        if (isRelationRefItem(head) && chain.rest.length === 1 && hasVariableEnd(head)) {
+            return readPath(ctx, [...relationFactPath(ctx, head), { kind: 'variable', target: chain.rest[0].val.val.$refText }]);
         }
 
         // Every remaining shape ends in a VariableRefItem - either head itself
@@ -472,8 +323,10 @@ export class LangiumInterpreterService {
 
         // A loop variable's member links to a placeholder, not a declaration: walking up from it would end at the
         // enclosing event and read that, so it is read through the loop variable's own value below.
-        const path = (decl.$type as string) === 'DynamicMember' ? undefined : nodeToStatePath(decl);
-        if (path) return this.readPath(ctx, path);
+        // A member of a local variable (`let n = npc "A"` then `n . x`) links to the entity's declaration so it can be
+        // completed, but the variable holds a copy: it is read off that copy, not off the entity.
+        const path = (decl.$type as string) === 'DynamicMember' || this.localHeadDecl(chain) ? undefined : nodeToStatePath(decl);
+        if (path) return readPath(ctx, path);
 
         // Local/function-scoped - nodeToStatePath only returns a path for a
         // Location-rooted declaration, so head can't be a LocationRefItem here;
@@ -491,11 +344,7 @@ export class LangiumInterpreterService {
         // level of member access is supported (chain.rest[0]) - a loop variable's
         // member access links to a permissive placeholder (see the scope provider),
         // so a second dot (`x.a.b`) fails to link before this code ever runs.
-        if (isLoopEntityHandle(headValue)) {
-            if (chain.rest.length === 0) return this.readPath(ctx, headValue.path);
-            const tailName = chain.rest[0].val.val.$refText;
-            return this.readPath(ctx, [...headValue.path, { kind: 'variable', target: tailName }]);
-        }
+        if (isLoopEntityHandle(headValue)) return readPath(ctx, memberPath(headValue.path, chain));
 
         let current: any = headValue;
         for (const item of chain.rest) {
@@ -515,234 +364,26 @@ export class LangiumInterpreterService {
         if ('problem' in read) throw new Error(read.problem);
 
         const members = chain.rest.map(item => item.val.val.$refText);
-        const path = foreignPath(head.kind, head.name, members);
+        const path = foreignPath(head, members);
         if (!statePathToNode(read.served as unknown as Model, path)) {
-            throw new Error(`The ${head.kind} "${head.name}" of world "${head.world}" has no variable ${members.join(' . ')}.`);
+            throw new Error(`The ${foreignEntityText(head)} of world "${head.world}" has no variable ${members.join(' . ')}.`);
         }
-        return this.readPersistentValue(read.served, path);
-    }
-
-    /** `party . current`: the pointer itself, the only form of a bare party with a fixed address. */
-    private isCurrentPartyPointer(chain: RefChain): boolean {
-        return isCurrentPartyRefItem(chainHead(chain))
-            && chain.rest.length === 1
-            && chain.rest[0].val.val.$refText === CURRENT_PARTY_MEMBER
-            && !chain.field && chain.indexes.length === 0 && !chain.next;
-    }
-
-    /** The name of the party a bare `party` means now: the one `$party.current` names (a write earlier in this run counts), else the first. */
-    private currentPartyName(ctx: EvalContext): string {
-        const names = (ctx.model?.World.parties ?? []).map(party => party.name);
-        const name = resolveCurrentPartyName(names, names.length ? this.readPath(ctx, currentPartyPath()) : undefined);
-        if (name === undefined) throw new Error(`There is no party in this world.`);
-        return name;
-    }
-
-    private currentPartyNode(ctx: EvalContext): AstNode | undefined {
-        const name = this.currentPartyName(ctx);
-        return ctx.model?.World.parties.find(party => party.name === name);
-    }
-
-    /** The members after a bare `party`, by the names written, under whichever party is current. */
-    private currentPartyMemberPath(ctx: EvalContext, chain: RefChain): StatePath {
-        const party: StatePath = [{ kind: 'party', name: this.currentPartyName(ctx) }];
-        return [...party, ...chain.rest.map(item => ({ kind: 'variable' as const, target: item.val.val.$refText }))];
-    }
-
-    private readCurrentParty(ctx: EvalContext, chain: RefChain): unknown {
-        if (this.isCurrentPartyPointer(chain)) return this.currentPartyName(ctx);
-        return this.readPath(ctx, chain.rest.length === 0
-            ? [{ kind: 'party', name: this.currentPartyName(ctx) }]
-            : this.currentPartyMemberPath(ctx, chain));
-    }
-
-    /** The value of `set party . current to <party "Name">`: that party's name, not its variables. */
-    private namedParty(ctx: EvalContext, expression: Expression): string {
-        const name = this.entityNameOf(ctx, expression);
-        if (name === undefined || !ctx.model?.World.parties.some(party => party.name === name)) {
-            throw new Error(`'party . current' is set to a declared party: set party . current to party "Name".`);
-        }
-        return name;
-    }
-
-    /** Whether the fact a `relation ...` head names is written in the world. Facts are source, so the live model answers. */
-    private relationExists(ctx: EvalContext, head: RelationRefItem): boolean {
-        const { host, targetKind, targetName, type } = this.relationEnds(ctx, head);
-        return findRelation(ctx.model, host, type, targetKind, targetName) !== undefined;
-    }
-
-    /** A head with a variable end: the member after it is read off the fact the variables pick, so its address is only known now. */
-    private hasVariableEnd(head: RelationRefItem): boolean {
-        return head.subject.$type === 'RelationVarEnd' || head.target.$type === 'RelationVarEnd';
-    }
-
-    /** The two ends of a closed query, each resolved to a node in the live model, and the relation type's name. */
-    private relationEnds(ctx: EvalContext, head: RelationRefItem) {
-        const type = head.predicate.ref;
-        if (!type) throw new Error(`Unresolved relation type: ${head.predicate.$refText}`);
-        const subject = this.resolveQueryEnd(ctx, head.subject);
-        const target = this.resolveQueryEnd(ctx, head.target);
-        if (!subject || !target) throw new Error(`A query with an open end can only be iterated with 'for'`);
-        const host = this.hostNode(ctx, subject.kind, subject.name);
-        return { host, hostKind: subject.kind, hostName: subject.name, targetKind: target.kind, targetName: target.name, type: type.name };
-    }
-
-    private hostNode(ctx: EvalContext, kind: string, name: string): Npc | Faction {
-        const nodes: (Npc | Faction)[] | undefined = kind === 'npc' ? ctx.model?.World.npcs : kind === 'faction' ? ctx.model?.World.factions : undefined;
-        const node = nodes?.find(candidate => candidate.name === name);
-        if (!node) throw new Error(`No ${kind} named "${name}"`);
-        return node;
-    }
-
-    /**
-     *  A query end as the (kind, name) it names right now: a written name as is, a variable through what it holds.
-     *  An open end is undefined. A loop variable holds a handle to the npc or faction; an alias
-     *  (`let n = npc "X"`) is the entity its own value names.
-     **/
-    private resolveQueryEnd(ctx: EvalContext, end: RelationRefItem['subject']): { kind: string; name: string } | undefined {
-        const resolved = queryEnd(ctx.model, end);
-        if (!resolved || resolved.form === 'open') return undefined;
-        if (resolved.form === 'named') return { kind: resolved.kind, name: resolved.name };
-
-        const decl = (end as RelationVarEnd).var.val.ref;
-        if (!decl) throw new Error(`Unresolved variable: ${resolved.variable}`);
-        const held = ctx.scope[decl.target ?? decl.name ?? ''];
-        if (isLoopEntityHandle(held)) {
-            const only = held.path.length === 1 ? held.path[0] : undefined;
-            if (only && only.kind === resolved.kind && 'name' in only) return { kind: resolved.kind, name: only.name };
-            throw new Error(`'${resolved.variable}' does not hold a ${resolved.kind}`);
-        }
-        const value = unwrapExpression(decl.value);
-        const named = isRefChain(value) && value.rest.length === 0 ? chainHead(value) : undefined;
-        if ((isNpcRefItem(named) || isFactionRefItem(named)) && named.val.val.ref && queryEnd(ctx.model, named)?.kind === resolved.kind) {
-            return { kind: resolved.kind, name: named.val.val.ref.name };
-        }
-        throw new Error(`'${resolved.variable}' does not hold a ${resolved.kind}`);
-    }
-
-    /** The address of the fact a closed query with a variable end picks; it has to be written, since its variables live on it. */
-    private relationFactPath(ctx: EvalContext, head: RelationRefItem): StatePath {
-        const { host, hostKind, hostName, targetKind, targetName, type } = this.relationEnds(ctx, head);
-        if (!findRelation(ctx.model, host, type, targetKind, targetName)) {
-            throw new Error(`No "${type}" relation from ${hostKind} "${hostName}" to ${targetKind} "${targetName}"`);
-        }
-        return [{ kind: hostKind as 'npc' | 'faction', name: hostName }, { kind: 'relation', predicate: type, targetKind, targetName }];
-    }
-
-    /**
-     *  The name of the entity a printed expression is, when it is nothing but an entity: a written `npc "X"`, `this`,
-     *  `parent`, a loop variable bound to one, or a variable whose value is one of those. Anything with a member,
-     *  field or index after it is a value, not the entity, and has no name to show.
-     **/
-    private entityNameOf(ctx: EvalContext, expression: Expression, depth = 0): string | undefined {
-        const chain = unwrapExpression(expression);
-        if (!isRefChain(chain) || chain.rest.length > 0 || chain.field || chain.indexes.length > 0 || chain.next || depth > 4) return undefined;
-        const head = chainHead(chain);
-        if (isCurrentPartyRefItem(head)) return this.currentPartyName(ctx);
-        if (isLocationRefItem(head) || isQuestRefItem(head) || isObjectiveRefItem(head) || isNpcRefItem(head) || isFactionRefItem(head) || isPartyRefItem(head)) {
-            return head.val.val.ref?.name;
-        }
-        const named = (node: AstNode | undefined) => node && !isEvent(node) ? (node as { name?: string }).name : undefined;
-        if (isThisRefItem(head)) return named(ctx.thisEntity);
-        if (isParentRefItem(head)) return named(ctx.parentEntity);
-        if (!isVariableRefItem(head)) return undefined;
-
-        const decl = head.val.val.ref;
-        if (!decl) return undefined;
-        const held = ctx.scope[decl.target ?? decl.name ?? ''];
-        if (isLoopEntityHandle(held)) return named(ctx.model ? statePathToNode(ctx.model, held.path) as AstNode | undefined : undefined);
-        return decl.value ? this.entityNameOf(ctx, decl.value, depth + 1) : undefined;
-    }
-
-    /** What `for x in relation ...` iterates: the npcs or factions on the open side, as entity handles. */
-    private relationMatches(ctx: EvalContext, head: RelationRefItem): LoopEntityHandle[] {
-        const type = head.predicate.ref;
-        if (!type) throw new Error(`Unresolved relation type: ${head.predicate.$refText}`);
-        const subject = this.resolveQueryEnd(ctx, head.subject);
-        const target = this.resolveQueryEnd(ctx, head.target);
-        const nodes: AstNode[] = [];
-
-        if (subject && !target) {
-            const host = this.hostNode(ctx, subject.kind, subject.name);
-            for (const fact of host.relations) {
-                const to = relationTarget(ctx.model, fact);
-                if (refName(ctx.model, fact.predicate) === type.name && to?.kind === queryEnd(ctx.model, head.target)?.kind) {
-                    const node = (fact.target as { val: { val: { ref?: AstNode } } }).val.val.ref;
-                    if (node) nodes.push(node);
-                }
-            }
-        } else if (target && !subject) {
-            const kind = queryEnd(ctx.model, head.subject)!.kind;
-            const hosts: (Npc | Faction)[] = (kind === 'npc' ? ctx.model?.World.npcs : ctx.model?.World.factions) ?? [];
-            for (const host of hosts) {
-                if (findRelation(ctx.model, host, type.name, target.kind, target.name)) nodes.push(host);
-            }
-        } else {
-            throw new Error(`'for ... in' over a relation needs exactly one open end`);
-        }
-        return nodes.map(node => this.makeEntityHandle(node)).filter((handle): handle is LoopEntityHandle => handle !== undefined);
-    }
-
-    /** A persistent read that sees this run's own not-yet-flushed writes: the newest
-     *  pending write to exactly this path wins, else the served state is read. Without
-     *  it a second `append` on a persistent list would start from the old value and
-     *  lose the first. An entity read as a whole (`print quest "Q"`) is the served record
-     *  with every pending write to one of its variables laid over it, in order. */
-    private readPath(ctx: EvalContext, path: StatePath): any {
-        const pending = ctx.pendingOverlayWrites;
-        if (pending?.length) {
-            const key = encodeStatePath(path);
-            for (let i = pending.length - 1; i >= 0; i--) {
-                if (encodeStatePath(pending[i].path) === key) return structuredClone(pending[i].value);
-            }
-        }
-        const value = this.readPersistentValue(ctx.worldState, path);
-        const isEntity = path[path.length - 1]?.kind !== 'variable';
-        if (!pending?.length || !isEntity || value === null || typeof value !== 'object' || Array.isArray(value)) return value;
-        return this.overlayPendingOnto(structuredClone(value), path, pending);
-    }
-
-    /** Lays the pending writes under `entityPath` onto a copy of that entity's variables record. */
-    private overlayPendingOnto(record: Record<string, any>, entityPath: StatePath, pending: { path: StatePath; value: unknown }[]): Record<string, any> {
-        const prefix = encodeStatePath(entityPath);
-        for (const write of pending) {
-            if (write.path.length <= entityPath.length || encodeStatePath(write.path.slice(0, entityPath.length)) !== prefix) continue;
-            const rest = write.path.slice(entityPath.length);
-            if (!rest.every(segment => segment.kind === 'variable')) continue;
-            const keys = rest.map(segment => (segment as { target: string }).target);
-            let holder: any = record;
-            for (const key of keys.slice(0, -1)) {
-                holder = holder?.[key];
-                if (holder === null || typeof holder !== 'object') { holder = undefined; break; }
-            }
-            if (holder) holder[keys[keys.length - 1]] = structuredClone(write.value);
-        }
-        return record;
-    }
-
-    /** Reads the current (overlay-applied) value a persistent StatePath addresses, from
-     *  the served worldState JSON - never the live AST, whose VariableDeclaration.value
-     *  nodes are never touched post-parse (see WorldStateService.spliceOverlayValue). */
-    private readPersistentValue(worldState: SerializedModel, path: StatePath): any {
-        const node = statePathToNode(worldState as unknown as Model, path) as any;
-        if (!node) return undefined; // renamed/removed since linking - soft-fail
-        if (isLocation(node) || isObjectDeclaration(node) || isNpc(node) || isFaction(node) || isParty(node) || isRelation(node) || isQuest(node) || isObjective(node) || isWorld(node)) {
-            return buildVariablesRecord(worldState, node.variables as any);
-        }
-        return evaluateSerializedExpression(worldState, node.value);
+        return readPersistentValue(read.served, path);
     }
 
     executeFunctionCall(ctx: EvalContext, call: FunctionCall): any {
-        const args = call.params.map(p => this.evaluateExpression(ctx, p));
-
         if (call.predefined) {
             const fn = predefinedFunctionsAsMap[call.predefinedTarget!];
             if (!fn) throw new Error(`Unknown predefined function: ${call.predefinedTarget}`);
-            return fn(...args);
+            return fn(...call.params.map(p => this.evaluateExpression(ctx, p)));
         }
 
         const decl = call.target?.val.ref;
         if (!decl) throw new Error(`Unresolved function ref: ${call.target?.val.$refText}`);
+        const args = call.params.map((p, i) => {
+            const kind = decl.params[i]?.entityType;
+            return kind ? this.referenceTo(ctx, p, kind) : this.evaluateExpression(ctx, p);
+        });
         return this.callFunctionDecl(ctx, decl, args);
     }
 
@@ -758,50 +399,29 @@ export class LangiumInterpreterService {
      * Returns the function's return value, or undefined if the function has no return statement.
      */
     callFunctionByName(model: Model, functionName: string, args: any[], ctx: EvalContext): any {
-        let decl = model.World.functions.find(f => f.name === functionName);
-        if(!decl) {
-            console.log("Calling predefined function:", functionName, args);
-            const predefined = predefinedFunctionsAsMap[functionName];
-            if (!predefined) throw new Error(`Function '${functionName}' not found`);
+        const decl = model.World.functions.find(f => f.name === functionName);
+        if (decl) return this.callFunctionDecl(ctx, decl, args);
 
-            const result = predefined(...args);
-            console.log(`Function '${functionName}' returned:`, result);
-            return result;
-        }
-        if (!decl) throw new Error(`Function '${functionName}' not found`);
-        console.log("Calling function:", functionName, args);
-        return this.callFunctionDecl(ctx, decl, args);
+        const predefined = predefinedFunctionsAsMap[functionName];
+        if (!predefined) throw new Error(`Function '${functionName}' not found`);
+        return predefined(...args);
     }
 
     private callFunctionDecl(callerCtx: EvalContext, decl: FunctionDeclaration, args: any[]): any {
-         const localCtx: EvalContext = {
-            scope: Object.create(callerCtx.scope),
-            worldState: callerCtx.worldState,
-            clock: callerCtx.clock,
-            reminders: callerCtx.reminders,
-            model: callerCtx.model,
-            pendingOverlayWrites: callerCtx.pendingOverlayWrites,
-            triggeredEvents: callerCtx.triggeredEvents,
-            firedReminders: callerCtx.firedReminders,
-            events: callerCtx.events,
-            changeHandlers: callerCtx.changeHandlers,
-            triggerHandlers: callerCtx.triggerHandlers,
-            firedHandlers: callerCtx.firedHandlers,
-            handlerDepth: callerCtx.handlerDepth,
-            thisEntity: callerCtx.thisEntity,
-            parentEntity: callerCtx.parentEntity,
-            foreign: callerCtx.foreign,
-        };
+        // A spread, so a field added to EvalContext later reaches the callee without touching this.
+        const localCtx: EvalContext = { ...callerCtx, scope: Object.create(callerCtx.scope) };
 
         decl.params.forEach((param, i) => {
             const name = param.name ?? param.target ?? '';
+            if (param.entityType && !isLoopEntityHandle(args[i])) {
+                throw new Error(`'${decl.name}' needs a ${param.entityType} for '${name}'; call it from code with one, e.g. ${param.entityType} "Name".`);
+            }
             localCtx.scope[name] = args[i];
         });
 
         if (!decl.codeBlock) return undefined;
 
         const result = this.runCodeBlock(localCtx, decl.codeBlock);
-        console.log(`Function '${decl.name}' returned:`, result instanceof ReturnSignal ? result.value : undefined);
         return result instanceof ReturnSignal ? result.value : undefined;
     }
 
@@ -827,12 +447,18 @@ export class LangiumInterpreterService {
             case 'VariableDeclaration': {
                 const c = code as VariableDeclaration;
                 const name = c.target ?? '';
-                ctx.scope[name] = c.value ? this.evaluateExpression(ctx, c.value) : undefined;
+                ctx.scope[name] = c.entityType ? this.referenceTo(ctx, c.value!, c.entityType) : c.value ? this.evaluateExpression(ctx, c.value) : undefined;
                 break;
             }
             case 'SetStatement': {
                 const c = code as unknown as SetStatement;
-                const value = this.isCurrentPartyPointer(c.target) ? this.namedParty(ctx, c.value) : this.evaluateExpression(ctx, c.value);
+                // `set n = npc "Bob"` on a typed variable re-points it.
+                const typed = this.typedLocal(c.target);
+                if (typed) {
+                    ctx.scope[typed.target ?? typed.name ?? ''] = this.referenceTo(ctx, c.value, typed.entityType!);
+                    break;
+                }
+                const value = isCurrentPartyPointer(c.target) ? namedParty(ctx, c.value) : this.evaluateExpression(ctx, c.value);
                 const { path, indexes } = this.resolveSetTarget(ctx, c.target);
                 if (path[path.length - 1]?.kind !== 'variable') {
                     const local = indexes.length === 0 ? this.localVariableName(c.target) : undefined;
@@ -843,11 +469,11 @@ export class LangiumInterpreterService {
                     break;
                 }
                 if (indexes.length > 0) {
-                    this.pushWrite(ctx, path, replaceAtIndexes(this.readPath(ctx, path), indexes, value));
+                    this.pushWrite(ctx, path, replaceAtIndexes(readPath(ctx, path), indexes, value));
                     break;
                 }
-                const statusOwner = this.statusOwner(ctx, path);
-                if (statusOwner) this.setStatus(ctx, statusOwner, value);
+                const owner = statusOwner(ctx, path);
+                if (owner) this.setStatus(ctx, owner, value);
                 else this.pushWrite(ctx, path, value);
                 break;
             }
@@ -865,10 +491,10 @@ export class LangiumInterpreterService {
             case 'PrintStatement': {
                 const c = code as unknown as PrintStatement;
                 const evaluated = this.evaluateExpression(ctx, c.value);
-                const name = typeof evaluated === 'object' && evaluated !== null && !Array.isArray(evaluated) ? this.entityNameOf(ctx, c.value) : undefined;
+                const name = typeof evaluated === 'object' && evaluated !== null && !Array.isArray(evaluated) ? entityNameOf(ctx, c.value) : undefined;
                 const value = name === undefined ? evaluated : { name, ...evaluated };
                 console.log('[script print]', value);
-                ctx.events?.push({ kind: 'print', value, depth: this.cascadeDepth(ctx) });
+                ctx.events?.push({ kind: 'print', value, depth: cascadeDepth(ctx) });
                 break;
             }
             case 'ConditionalBlock': {
@@ -882,18 +508,7 @@ export class LangiumInterpreterService {
             }
             case 'EventTrigger': {
                 const name = code.target.val.ref?.name;
-                if (!name || !ctx.model) break;
-                const seen = (ctx.triggeredEvents ??= new Set());
-                // re-entrancy guard
-                if (seen.has(name)) break;
-                seen.add(name);
-                ctx.events?.push({ kind: 'trigger', eventName: name, depth: this.cascadeDepth(ctx) });
-                try {
-                    this.triggerEventByName(ctx.model, name, ctx);
-                    this.dispatchTriggerHandlers(ctx, name);
-                } finally {
-                    seen.delete(name);
-                }
+                if (name) this.fireEvent(ctx, name);
                 break;
             }
             case 'QuestStatements': {
@@ -952,11 +567,28 @@ export class LangiumInterpreterService {
                     fireAtRound: ctx.clock + delayRounds,
                     pin,
                     bodyLocator,
+                    locals: c.body ? capturedLocals(ctx, c.body) : undefined,
                 });
                 break;
             }
         }
         return undefined;
+    }
+
+    /** Runs an event's body and then its `on trigger` handlers; shared by the `trigger` statement and the UI's TRIGGER_EVENT. */
+    fireEvent(ctx: EvalContext, name: string): void {
+        if (!ctx.model) return;
+        const seen = (ctx.triggeredEvents ??= new Set());
+        // re-entrancy guard
+        if (seen.has(name)) return;
+        seen.add(name);
+        ctx.events?.push({ kind: 'trigger', eventName: name, depth: cascadeDepth(ctx) });
+        try {
+            this.triggerEventByName(ctx.model, name, ctx);
+            this.dispatchTriggerHandlers(ctx, name);
+        } finally {
+            seen.delete(name);
+        }
     }
 
     private dispatchTriggerHandlers(ctx: EvalContext, eventName: string): void {
@@ -993,7 +625,7 @@ export class LangiumInterpreterService {
         const previousParent = ctx.parentEntity;
         ctx.thisEntity = owner;
         ctx.parentEntity = parentOwningObject(owner);
-        ctx.events?.push({ kind: 'handler', label, depth: this.cascadeDepth(ctx) });
+        ctx.events?.push({ kind: 'handler', label, depth: cascadeDepth(ctx) });
         try {
             run();
         } finally {
@@ -1012,7 +644,7 @@ export class LangiumInterpreterService {
      *  which also stops a block from re-firing its own transition.
      **/
     applyStatusAction(ctx: EvalContext, entity: Quest | Objective, action: StatusAction): boolean {
-        const transition = statusTransition(this.statusKindOf(entity), action, this.readPath(ctx, this.statusPathOf(entity)));
+        const transition = statusTransition(statusKindOf(entity), action, readPath(ctx, statusPathOf(entity)));
         if (!transition) return false;
 
         this.enterStatus(ctx, entity, transition.to, transition.runs);
@@ -1026,47 +658,25 @@ export class LangiumInterpreterService {
      *  status it already has runs nothing, so a block that sets its own quest does not loop.
      **/
     private setStatus(ctx: EvalContext, entity: Quest | Objective, value: unknown): void {
-        const arrived = typeof value === 'string' && value !== this.statusOf(ctx, entity);
-        const runs = arrived ? statusBlockFor(this.statusKindOf(entity), value) : undefined;
+        const arrived = typeof value === 'string' && value !== statusOf(ctx, entity);
+        const runs = arrived ? statusBlockFor(statusKindOf(entity), value) : undefined;
         this.enterStatus(ctx, entity, value as string, runs);
     }
 
     /** Writes the new status first, then runs the block it triggers, so both already see it. */
     private enterStatus(ctx: EvalContext, entity: Quest | Objective, to: string, runs: StatusBlock | undefined): void {
-        this.pushWrite(ctx, this.statusPathOf(entity), to);
+        this.pushWrite(ctx, statusPathOf(entity), to);
         const blocks = runs ? entity[runs] : [];
         if (blocks.length > 0) {
-            this.runInFrame(ctx, entity, `on ${runs} ${this.statusKindOf(entity)} "${entity.name}"`, () => {
+            this.runInFrame(ctx, entity, `on ${runs} ${statusKindOf(entity)} "${entity.name}"`, () => {
                 for (const block of blocks) this.runCodeBlock(ctx, block);
             });
         }
     }
 
-    /** The quest or objective `path` is the Status of, or undefined for any other path. */
-    private statusOwner(ctx: EvalContext, path: StatePath): Quest | Objective | undefined {
-        const [owner, variable] = path;
-        if (path.length !== 2 || variable.kind !== 'variable' || variable.target !== STATUS_VARIABLE) return undefined;
-        if (owner.kind !== 'quest' && owner.kind !== 'objective') return undefined;
-        const node = ctx.model && statePathToNode(ctx.model, [owner]);
-        return isQuest(node) || isObjective(node) ? node : undefined;
-    }
-
-    private statusKindOf(entity: Quest | Objective): StatusKind {
-        return isQuest(entity) ? 'quest' : 'objective';
-    }
-
-    private statusPathOf(entity: Quest | Objective): StatePath {
-        return isQuest(entity) ? questStatusPath(entity.name) : objectiveStatusPath(entity.$container.name, entity.name);
-    }
-
-    /** The current status, seeing this command's own earlier writes. */
-    private statusOf(ctx: EvalContext, entity: Quest | Objective): string {
-        return statusOrDefault(this.statusKindOf(entity), this.readPath(ctx, this.statusPathOf(entity)));
-    }
-
     /**
      *  The automatic half of the status machine. Every command ends with this, so a quest
-     *  unlocks (`enabled`) and a started quest or an objective finishes (`requierement`) the
+     *  unlocks (`enabled`) and a started quest or an objective finishes (`requirement`) the
      *  moment its condition becomes true, whatever caused it.
      *
      *  Repeated until nothing changes, so a transition made during the pass (a quest that
@@ -1075,7 +685,7 @@ export class LangiumInterpreterService {
      *  `on change` handlers this cannot loop: a status only ever moves forward, so each
      *  entity transitions at most once and the pass count is bounded by their number.
      *
-     *  An objective is only checked while its quest is Started, so a `requierement true`
+     *  An objective is only checked while its quest is Started, so a `requirement true`
      *  does not finish it before the quest has even been accepted. The explicit
      *  `complete objective` statement is not gated.
      **/
@@ -1083,25 +693,30 @@ export class LangiumInterpreterService {
         const quests = ctx.model?.World?.quests;
         if (!quests?.length) return;
         const maxPasses = quests.reduce((total, quest) => total + 1 + quest.objectives.length, 1);
-        for (let pass = 0; pass < maxPasses && this.recheckPass(ctx, quests); pass++) { /* until stable */ }
+        ctx.questRecheck = true;
+        try {
+            for (let pass = 0; pass < maxPasses && this.recheckPass(ctx, quests); pass++) { /* until stable */ }
+        } finally {
+            ctx.questRecheck = false;
+        }
     }
 
     private recheckPass(ctx: EvalContext, quests: Quest[]): boolean {
         let changed = false;
         for (const quest of quests) {
-            const status = this.statusOf(ctx, quest);
+            const status = statusOf(ctx, quest);
             if (status === 'Unavailable') {
                 // No `enabled` clause means nothing gates it: with no statement that could
                 // make it Available by hand, it would otherwise never be startable.
                 changed = this.autoTransition(ctx, quest, quest.enabled[0], 'enable', true) || changed;
             } else if (status === 'Started') {
-                changed = this.autoTransition(ctx, quest, quest.requierement[0], 'complete', false) || changed;
+                changed = this.autoTransition(ctx, quest, quest.requirement[0], 'complete', false) || changed;
             }
             // Read again: the quest may just have finished above.
-            if (this.statusOf(ctx, quest) !== 'Started') continue;
+            if (statusOf(ctx, quest) !== 'Started') continue;
             for (const objective of quest.objectives) {
-                if (this.statusOf(ctx, objective) === 'Incomplete') {
-                    changed = this.autoTransition(ctx, objective, objective.requierement[0], 'complete', false) || changed;
+                if (statusOf(ctx, objective) === 'Incomplete') {
+                    changed = this.autoTransition(ctx, objective, objective.requirement[0], 'complete', false) || changed;
                 }
             }
         }
@@ -1110,10 +725,10 @@ export class LangiumInterpreterService {
 
     /**
      *  Applies `action` if `condition` holds now. `whenMissing` is the answer when there is
-     *  no condition: `enabled` defaults to open, `requierement` to "only by hand".
+     *  no condition: `enabled` defaults to open, `requirement` to "only by hand".
      **/
     private autoTransition(ctx: EvalContext, entity: Quest | Objective, condition: Expression | undefined, action: StatusAction, whenMissing: boolean): boolean {
-        return this.guarded(ctx, `${this.statusKindOf(entity)} "${entity.name}" ${action}`, () =>
+        return this.guarded(ctx, `${statusKindOf(entity)} "${entity.name}" ${action}`, () =>
             (condition ? Boolean(this.evaluateExpression(ctx, condition)) : whenMissing) && this.applyStatusAction(ctx, entity, action));
     }
 
@@ -1159,18 +774,16 @@ export class LangiumInterpreterService {
         if (isForeignRefItem(head)) throw new Error(`Another world can only be read for now.`);
         if (this.isItemChain(chain)) return this.resolveItemTarget(ctx, chain).path;
         if (isCurrentPartyRefItem(head)) {
-            if (this.isCurrentPartyPointer(chain)) return currentPartyPath();
-            return this.currentPartyMemberPath(ctx, chain);
+            if (isCurrentPartyPointer(chain)) return currentPartyPath();
+            return currentPartyMemberPath(ctx, chain);
         }
         // A for-loop-bound entity - same shortcut evaluateRefChain's fallback uses.
         if (isVariableRefItem(head)) {
             const headDecl = head.val.val.ref;
             const headValue = headDecl ? ctx.scope[headDecl.target ?? headDecl.name ?? ''] : undefined;
-            if (isLoopEntityHandle(headValue)) {
-                if (chain.rest.length === 0) return headValue.path;
-                const tailName = chain.rest[0].val.val.$refText;
-                return [...headValue.path, { kind: 'variable', target: tailName }];
-            }
+            if (isLoopEntityHandle(headValue)) return memberPath(headValue.path, chain);
+            const local = this.localHeadDecl(chain);
+            if (local) throw new CopyWriteError(`'${local.target ?? local.name}' holds a copy, so '${chain.$cstNode?.text ?? 'a member of it'}' cannot be stored into; write to the entity itself.`);
         }
         if (chain.rest.length === 0 && isThisRefItem(head)) {
             if (!ctx.thisEntity) throw new Error(`'this' is not available here`);
@@ -1184,10 +797,41 @@ export class LangiumInterpreterService {
             if (!path) throw new Error(`'parent' has no persistent address here`);
             return path;
         }
-        if (isRelationRefItem(head) && chain.rest.length === 1 && this.hasVariableEnd(head)) {
-            return [...this.relationFactPath(ctx, head), { kind: 'variable', target: chain.rest[0].val.val.$refText }];
+        if (isRelationRefItem(head) && chain.rest.length === 1 && hasVariableEnd(head)) {
+            return [...relationFactPath(ctx, head), { kind: 'variable', target: chain.rest[0].val.val.$refText }];
         }
         return this.resolveStaticRefChainToStatePath(chain);
+    }
+
+    /** What a `: npc` (etc.) variable or parameter holds: the entity's address, never a copy of it. */
+    private referenceTo(ctx: EvalContext, expression: Expression, kind: ReferenceKind): LoopEntityHandle {
+        const chain = unwrapExpression(expression);
+        const expected = `Expected an entity of kind '${kind}'`;
+        if (!isRefChain(chain)) throw new Error(`${expected}.`);
+        // An untyped local or parameter holds a copy, which has no address to refer to.
+        const local = this.localVariableName(chain);
+        if (local !== undefined && local in ctx.scope && !isLoopEntityHandle(ctx.scope[local])) {
+            throw new Error(`${expected}, but '${local}' holds a value.`);
+        }
+        const path = this.resolveRefChainToStatePath(ctx, chain);
+        if (path[path.length - 1]?.kind !== kind) throw new Error(`${expected}, not '${chain.$cstNode?.text}'.`);
+        return { __loopEntity: true, path };
+    }
+
+    /** The declaration `set n = ...` re-points, when the target is just a typed local. */
+    private typedLocal(chain: RefChain): VariableDeclaration | undefined {
+        const head = chainHead(chain);
+        if (chain.rest.length > 0 || chain.indexes.length > 0 || chain.next || chain.field || !isVariableRefItem(head)) return undefined;
+        const decl = head.val.val.ref;
+        return decl?.entityType ? decl : undefined;
+    }
+
+    /** The local (function, event or script) variable a `x . member` chain starts from, else undefined. Its members are read off its own value. */
+    private localHeadDecl(chain: RefChain): VariableDeclaration | undefined {
+        const head = chainHead(chain);
+        if (chain.rest.length === 0 || !isVariableRefItem(head)) return undefined;
+        const decl = head.val.val.ref;
+        return decl && !nodeToStatePath(decl) ? decl : undefined;
     }
 
     /** A chain that picks an item of an entity collection, or carries on after an index: its address is only known when it runs. */
@@ -1209,7 +853,8 @@ export class LangiumInterpreterService {
         let path: StatePath;
         try {
             path = this.resolveRefChainToStatePath(ctx, chain);
-        } catch {
+        } catch (error) {
+            if (error instanceof CopyWriteError) throw error;
             path = [];
         }
         return { path, indexes: chain.indexes.map(index => this.evaluateExpression(ctx, index)) };
@@ -1224,14 +869,14 @@ export class LangiumInterpreterService {
         let item = this.evaluateFirstSegment(ctx, chain);
         let tail = chain.next;
         if (!tail) {
-            if (!isLoopEntityHandle(item)) throw new Error(`Expected an entity item, not ${this.describeItem(item)}.`);
+            if (!isLoopEntityHandle(item)) throw new Error(`Expected an entity item, not ${describeItem(item)}.`);
             return { path: item.path, indexes: [] };
         }
         while (tail.next) {
             item = this.evaluateTail(ctx, item, tail);
             tail = tail.next;
         }
-        if (!isLoopEntityHandle(item)) throw new Error(`Cannot store through ${this.describeItem(item)}; it needs an item of a collection of entities.`);
+        if (!isLoopEntityHandle(item)) throw new Error(`Cannot store through ${describeItem(item)}; it needs an item of a collection of entities.`);
         const field: string | undefined = tail.field;
         if (field) throw new Error(`'.${field}' is read-only.`);
         const members: StatePath = tail.rest.map(member => ({ kind: 'variable' as const, target: member.val.val.$refText }));
@@ -1241,7 +886,7 @@ export class LangiumInterpreterService {
     /** What a `for` iterates: a collection field straight off its head, or any chain that evaluates to a list. */
     private iterationValues(ctx: EvalContext, source: RefChain): unknown[] {
         const head = chainHead(source);
-        if (isRelationRefItem(head)) return this.relationMatches(ctx, head);
+        if (isRelationRefItem(head)) return relationMatches(ctx, head);
         if (source.field && source.indexes.length === 0 && !source.next) return this.resolveFieldValue(ctx, source) as unknown[];
         return this.resolveListSource(ctx, source);
     }
@@ -1273,28 +918,19 @@ export class LangiumInterpreterService {
     }
 
     /** 
-     *  How deeply nested the current write/print/trigger is inside cascading effects
-     *  Chained event triggers and handler firings both count as one frame each, 
-     *  so the events tree renders them at consistent nesting regardless of which caused it. 
-     **/
-    private cascadeDepth(ctx: EvalContext): number {
-        return (ctx.triggeredEvents?.size ?? 0) + (ctx.handlerDepth ?? 0);
-    }
-
-    /** 
      *  Records a persistent write: queues it for the caller to flush to the overlay,
      *  and logs it in `ctx.events` at the position it actually ran, so print output
      *  and writes can be rendered interleaved instead of grouped by kind. 
      **/
-    private pushWrite(ctx: EvalContext, path: StatePath, value: unknown): void {
+    pushWrite(ctx: EvalContext, path: StatePath, value: unknown): void {
         assertValidStatusWrite(path, value);
-        const before = this.readPath(ctx, path);
+        const before = readPath(ctx, path);
         (ctx.pendingOverlayWrites ??= []).push({ path, value });
-        ctx.events?.push({ kind: 'write', path, value, depth: this.cascadeDepth(ctx) });
+        ctx.events?.push({ kind: 'write', path, value, depth: cascadeDepth(ctx) });
         this.dispatchChangeHandlers(ctx, path, before, value);
     }
 
-        private dispatchChangeHandlers(ctx: EvalContext, path: StatePath, before: unknown, after: unknown): void {
+    private dispatchChangeHandlers(ctx: EvalContext, path: StatePath, before: unknown, after: unknown): void {
         const handlers = ctx.changeHandlers?.get(encodeStatePath(path));
         if (!handlers?.length) return;
         for (const block of handlers) {
@@ -1342,7 +978,7 @@ export class LangiumInterpreterService {
         if (this.isItemChain(chain)) {
             const { path, indexes } = this.resolveItemTarget(ctx, chain);
             if (path[path.length - 1]?.kind !== 'variable') throw new Error('Cannot store into a target that is not a variable');
-            this.pushWrite(ctx, path, indexes.length === 0 ? value : replaceAtIndexes(this.readPath(ctx, path), indexes, value));
+            this.pushWrite(ctx, path, indexes.length === 0 ? value : replaceAtIndexes(readPath(ctx, path), indexes, value));
             return;
         }
         const indexes = chain.indexes.map(index => this.evaluateExpression(ctx, index));
@@ -1354,7 +990,7 @@ export class LangiumInterpreterService {
             const decl = ref.ref;
             const path = decl ? nodeToStatePath(decl) : undefined;
             if (path) {
-                this.pushWrite(ctx, path, stored(this.readPath(ctx, path)));
+                this.pushWrite(ctx, path, stored(readPath(ctx, path)));
             } else {
                 const name = decl?.target ?? decl?.name ?? ref.$refText;
                 ctx.scope[name] = stored(ctx.scope[name]);
@@ -1365,7 +1001,7 @@ export class LangiumInterpreterService {
         if (path[path.length - 1]?.kind !== 'variable') {
             throw new Error('Cannot store into a target that is not a variable');
         }
-        this.pushWrite(ctx, path, stored(this.readPath(ctx, path)));
+        this.pushWrite(ctx, path, stored(readPath(ctx, path)));
     }
 
     /** 
@@ -1403,7 +1039,7 @@ export class LangiumInterpreterService {
             // reads/writes persist through the entity's real StatePath.
             case 'npcs': case 'factions': case 'parties': case 'locations': case 'quests': case 'objectives': case 'sublocations':
                 return (items as AstNode[])
-                    .map(node => this.makeEntityHandle(node))
+                    .map(node => makeEntityHandle(node))
                     .filter((handle): handle is LoopEntityHandle => handle !== undefined);
             // Named, but no `.variables` of their own - bind the name only.
             case 'events': case 'functions': case 'states':
@@ -1427,7 +1063,7 @@ export class LangiumInterpreterService {
                 return (items as VariableDeclaration[]).filter(v => !isHiddenVariable(v.target)).map(v => {
                     // The declaration's own value is the initial one; the current value is in the served state.
                     const path = nodeToStatePath(v);
-                    return path ? this.readPath(ctx, path) : v.value ? this.evaluateExpression(ctx, v.value) : undefined;
+                    return path ? readPath(ctx, path) : v.value ? this.evaluateExpression(ctx, v.value) : undefined;
                 });
             default:
                 throw new Error(`Unsupported collection field: ${field}`);
@@ -1449,7 +1085,7 @@ export class LangiumInterpreterService {
         if (isNpcRefItem(start)) return start.val.val.ref;
         if (isFactionRefItem(start)) return start.val.val.ref;
         if (isPartyRefItem(start)) return start.val.val.ref;
-        if (isCurrentPartyRefItem(start)) return this.currentPartyNode(ctx);
+        if (isCurrentPartyRefItem(start)) return currentPartyNode(ctx);
         if (isWorldRefItem(start)) return ctx.model?.World;
         if (isStateRefItem(start)) return start.val.ref;
         if (isThisRefItem(start)) return ctx.thisEntity;
@@ -1465,9 +1101,4 @@ export class LangiumInterpreterService {
         return undefined;
     }
 
-    private makeEntityHandle(node: AstNode): LoopEntityHandle | undefined {
-        const path = nodeToStatePath(node);
-        if (!path) return undefined;
-        return { __loopEntity: true, path };
-    }
 }

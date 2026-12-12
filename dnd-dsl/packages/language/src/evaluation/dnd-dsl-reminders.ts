@@ -1,5 +1,5 @@
 import type { AstNode } from "langium";
-import type { CodeBlock, ConditionalBlock, Event, FunctionDeclaration, Model, RemindStatement } from "../generated/ast.js";
+import type { CodeBlock, ConditionalBlock, Event, ForStatement, FunctionDeclaration,Model, RemindStatement } from "../generated/ast.js";
 import type { StatePath } from "./dnd-dsl-state-path.js";
 
 export type ReminderSeverity = 'info' | 'warning' | 'urgent';
@@ -23,6 +23,8 @@ export type ScheduledReminder = {
     fireAtRound: number;
     pin?: StatePath;
     bodyLocator?: RemindBodyLocator;
+    /** The local variables the body uses, as they were when it was scheduled; the function or event is long gone when it runs. */
+    locals?: Record<string, unknown>;
 };
 
 export type FiredReminder = Omit<ScheduledReminder, 'fireAtRound'> & {
@@ -31,7 +33,7 @@ export type FiredReminder = Omit<ScheduledReminder, 'fireAtRound'> & {
 };
 
 /** Depth-first list of every RemindStatement reachable from codeBlock, recursing into
- *  both branches of a ConditionalBlock - the same traversal
+ *  both branches of a ConditionalBlock and into a `for` body - the same traversal
  *  LangiumInterpreterService.runCodeBlock already performs. Order is stable as long as
  *  the source isn't edited before the matched statement, which is what makes
  *  computeRemindBodyLocator/resolveRemindBodyLocator a symmetric pair. */
@@ -43,6 +45,10 @@ export function collectRemindStatements(codeBlock: CodeBlock): RemindStatement[]
         } else if (code.$type === 'ConditionalBlock') {
             const c = code as ConditionalBlock;
             for (const block of [...c.body, ...c.otherwise]) {
+                result.push(...collectRemindStatements(block));
+            }
+        } else if (code.$type === 'ForStatement') {
+            for (const block of (code as ForStatement).body) {
                 result.push(...collectRemindStatements(block));
             }
         }

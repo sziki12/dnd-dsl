@@ -10,6 +10,8 @@ import { DslContext } from '../contexts/DslContext.js';
 import { canonicalKeys } from '../common/location-identity';
 import { useLocationIndex } from '../common/useLocationIndex';
 import VariableEditor from '../common/VariableEditor';
+import FullScreenButton from '../common/FullScreenButton';
+import { useFullScreen } from '../common/useFullScreen';
 import MapFlow from './MapFlow';
 import MapSettingsPanel from './MapSettingsPanel';
 import { useReferenceResolver, useStableGraph, WORLD_MAP_KEY } from './map-flow-support';
@@ -27,6 +29,7 @@ const WorldMapView = () => {
   const [viewSettings, setViewSettings, settingsReady] = useMapViewSettings(adventure, world, WORLD_MAP_KEY);
   const mapImage = useMapImage(adventure, WORLD_MAP_KEY);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [fullScreen, toggleFullScreen] = useFullScreen();
   const resolve = useReferenceResolver();
 
   const worldNode = worldState?.World;
@@ -54,9 +57,9 @@ const WorldMapView = () => {
   );
 
   return (
-    <div className="h-full w-full flex flex-col lg:flex-row" style={{ background: 'var(--bg-editor)', color: 'var(--fg-primary)' }}>
+    <div className="h-full w-full flex flex-col lg:flex-row short:flex-row" style={{ background: 'var(--bg-editor)', color: 'var(--fg-primary)' }}>
       {/* Left pane: the world's own variables */}
-      <div className="flex-1 flex flex-col min-w-75 max-w-full" style={{ borderRight: '1px solid var(--bd-divider)', minHeight: 0 }}>
+      <div className="flex-1 flex flex-col min-w-75 short:min-w-0 max-w-full" style={{ borderRight: '1px solid var(--bd-divider)', minHeight: 0 }}>
         <div className="pane-hd">
           <div className="pane-tabs">
             <button className="pane-tab active">
@@ -81,21 +84,21 @@ const WorldMapView = () => {
       </div>
 
       {/* Right pane: the map */}
-      <div className="flex-1 flex flex-col min-w-75 max-w-full" style={{ minHeight: 0 }}>
+      <div className={'flex-1 flex flex-col min-w-75 short:min-w-0 max-w-full' + (fullScreen ? ' map-fullscreen' : '')} style={{ minHeight: 0 }}>
         <div className="pane-hd">
           <div className="pane-tabs">
             <button className="pane-tab active">
               <RoomOutlinedIcon style={{ fontSize: 13 }} /> Map
             </button>
           </div>
+          <FullScreenButton on={fullScreen} onToggle={toggleFullScreen} />
           <button
             type="button"
             className={'pane-tab ' + (settingsOpen ? 'active' : '')}
-            style={{ marginLeft: 'auto' }}
             title="Map settings"
             onClick={() => setSettingsOpen(open => !open)}
           >
-            <TuneOutlinedIcon style={{ fontSize: 14 }} /> Customize
+            <TuneOutlinedIcon style={{ fontSize: 14 }} /> <span className="short:hidden">Customize</span>
           </button>
         </div>
 

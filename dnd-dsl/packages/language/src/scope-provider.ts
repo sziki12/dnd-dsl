@@ -18,7 +18,6 @@ import {
     isFactionRefItem,
     isCurrentPartyRefItem,
     isForeignRefItem,
-    isParty,
     isPartyRefItem,
     isNpcRefItem,
     isObjectDeclaration,
@@ -51,6 +50,7 @@ import { chainHead, lastChainSegment, nearestOwningObject, parentOwningObject, u
  * CollectionRef.field values whose elements are real named entities with their own `.variables` 
  **/
 const ENTITY_COLLECTION_FIELDS = new Set(['npcs', 'factions', 'parties', 'locations', 'quests', 'objectives', 'sublocations']);
+const KIND_TYPES = { npc: 'Npc', faction: 'Faction', party: 'Party', quest: 'Quest', objective: 'Objective', location: 'Location' } as const;
 
 /** The head a step starts from: the step before it in the chain, or the chain's own head for the first step. */
 function stepBase(step: AstNode): AstNode | undefined
@@ -112,6 +112,14 @@ export function childSlot(ref: AstNode, property?: string, index?: number): Chil
         return slotOf(ref.$container, "sublocation");
     }
     return undefined;
+}
+
+/** The first name of a path from the top of the world (`world -> "A"`, `exit ... to world -> "A"`): a top-level location. */
+export function isRootName(ref: AstNode, property?: string, index?: number): boolean
+{
+    if (isLocationExit(ref))
+        return ref.isRooted && ((property === "via" && index === 0) || (property === "exit" && ref.via.length === 0));
+    return isLocationRef(ref) && isLocationRefItem(ref.$container) && ref.$container.isRooted;
 }
 
 /** A `for` source that ends in a collection field itself, not in one item of it. */
@@ -177,6 +185,12 @@ export class DndScopeProvider extends DefaultScopeProvider
 
         const stepScope = this.getStepScope(context);
         if (stepScope) return stepScope;
+
+        if (isRootName(context.container, context.property, context.index))
+        {
+            return new StreamScope(this.worldElements("Location", context.container)
+                .filter(description => isWorld(description.node?.$container)));
+        }
 
         // `StateName::Value` - the value half is scoped to that state's own members.
         // StateValueDecl nodes are only visible inside their State declaration by
@@ -312,6 +326,12 @@ export class DndScopeProvider extends DefaultScopeProvider
                 return this.dynamicMemberScope(chain);
             }
 
+            // `let n: npc` / `param x: npc` can point at any npc by the time it runs.
+            if (decl?.entityType)
+            {
+                return new MapScope(stream(this.membersOfKind(KIND_TYPES[decl.entityType], chain).values()));
+            }
+
             // `Resources . <member>` -> the variables of an `object`-valued decl, OR
             // `named_npc . <member>` where named_npc's own value is a bare entity
             // reference (`let named_npc = npc "First NPC"`) -> that entity's own
@@ -365,19 +385,25 @@ export class DndScopeProvider extends DefaultScopeProvider
      */
     private currentPartyScope(chain: AstNode): Scope
     {
+        const byName = this.membersOfKind("Party", chain);
+        byName.set(CURRENT_PARTY_MEMBER, this.dynamicMemberScope(chain).getElement(CURRENT_PARTY_MEMBER) as AstNodeDescription);
+        return new MapScope(stream(byName.values()));
+    }
+
+    /** Every variable declared on any entity of one AST type, the first of each name. */
+    private membersOfKind(type: string, chain: AstNode): Map<string, AstNodeDescription>
+    {
         const byName = new Map<string, AstNodeDescription>();
-        for (const description of this.worldElements("Party", chain))
+        for (const description of this.worldElements(type, chain))
         {
-            const party = description.node;
-            if (!isParty(party)) continue;
-            for (const decl of party.variables)
+            const entity = description.node as { variables?: VariableDeclaration[] } | undefined;
+            for (const decl of entity?.variables ?? [])
             {
                 const name = decl.target ?? decl.name ?? "";
                 if (name && !byName.has(name)) byName.set(name, this.descriptions.createDescription(decl, name));
             }
         }
-        byName.set(CURRENT_PARTY_MEMBER, this.dynamicMemberScope(chain).getElement(CURRENT_PARTY_MEMBER) as AstNodeDescription);
-        return new MapScope(stream(byName.values()));
+        return byName;
     }
 
     /** `chain` is a variable's own value expression. If it's a bare `location "X"` /
@@ -418,6 +444,7 @@ export class DndScopeProvider extends DefaultScopeProvider
         const owner = decl.$container;
         if (!isForStatement(owner) || owner.loopVar !== decl || !owner.source) return false;
         const source = owner.source;
+        if (isIteratedCollection(source)) return false;
         const tail = source.rest.length > 0 ? source.rest[source.rest.length - 1] : chainHead(source);
         const listDecl = isVariableRefItem(tail) ? tail.val.val.ref : undefined;
         return !(listDecl?.isList && listDecl.stateType);

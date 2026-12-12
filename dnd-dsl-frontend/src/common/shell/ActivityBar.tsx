@@ -9,11 +9,12 @@ import GroupsOutlinedIcon from '@mui/icons-material/GroupsOutlined';
 import FlagOutlinedIcon from '@mui/icons-material/FlagOutlined';
 import BoltOutlinedIcon from '@mui/icons-material/BoltOutlined';
 import TerminalOutlinedIcon from '@mui/icons-material/TerminalOutlined';
+import ViewSidebarOutlinedIcon from '@mui/icons-material/ViewSidebarOutlined';
 import { DslContext } from '../../contexts/DslContext';
 import { locationRoute } from '../location-identity';
 import { useLocationRoute } from '../useLocationIndex';
 
-export default function ActivityBar() {
+export default function ActivityBar({ sidebarShown, onToggleSidebar }: { sidebarShown: boolean; onToggleSidebar: () => void }) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const locationNames = useLocationRoute();
@@ -23,14 +24,14 @@ export default function ActivityBar() {
   const fallbackLocation = locationNames ?? (firstLocation === undefined ? undefined : [firstLocation]);
 
   const items = [
-    {
+    /*{
       id: 'home',
       icon: <HomeOutlinedIcon />,
       label: 'Home',
       active: pathname === '/',
       onClick: () => navigate('/'),
       disabled: false,
-    },
+    },*/
     {
       id: 'locations',
       icon: <RoomOutlinedIcon />,
@@ -99,6 +100,20 @@ export default function ActivityBar() {
 
   return (
     <div className="shell-activitybar">
+      <button
+        type="button"
+        title={sidebarShown ? 'Hide sidebar' : 'Show sidebar'}
+        aria-label="Sidebar"
+        aria-expanded={sidebarShown}
+        onClick={onToggleSidebar}
+        style={{
+          width: 'var(--activity-w)', height: 48, flexShrink: 0,
+          display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+          color: sidebarShown ? 'var(--fg-bright)' : 'var(--fg-secondary)', cursor: 'pointer',
+        }}
+      >
+        <ViewSidebarOutlinedIcon style={{ transform: 'scaleX(-1)' }} />
+      </button>
       {items.map((item) => (
         <button
           key={item.id}
@@ -108,6 +123,7 @@ export default function ActivityBar() {
           style={{
             width: 'var(--activity-w)',
             height: 48,
+            flexShrink: 0,
             display: 'inline-flex',
             alignItems: 'center',
             justifyContent: 'center',

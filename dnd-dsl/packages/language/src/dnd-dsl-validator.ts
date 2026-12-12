@@ -1,4 +1,4 @@
-import type { AstNode, IndexManager, ValidationAcceptor, ValidationChecks } from 'langium';
+import type { AstNode, IndexManager, Properties, ValidationAcceptor, ValidationChecks } from 'langium';
 import { worldParts } from './world-parts.js';
 import {
     ChangeOccurrence,
@@ -43,6 +43,8 @@ import {
     ParentRefItem,
     ThisRefItem,
     type DndDslAstType,
+    type Expression,
+    type ReferenceKind,
     type ChainField,
     type ChainTail,
     type CurrentPartyRefItem,
@@ -69,7 +71,7 @@ import {
     type VariableDeclaration,
     type World,
 } from './generated/ast.js';
-import { chainHead, lastChainSegment, nearestOwningObject, parentOwningObject, unwrapExpression, type ChainHead, type OwningObject } from './evaluation/dnd-dsl-state-path.js';
+import { chainHead, lastChainSegment, nearestOwningObject, nodeToStatePath,parentOwningObject, unwrapExpression, type ChainHead, type OwningObject } from './evaluation/dnd-dsl-state-path.js';
 import { PREDEFINED_SIGNATURES, getPredefinedSignature, predefinedArity } from './evaluation/dnd-dsl-predefined-signatures.js';
 import { AstUtils } from 'langium';
 import { NAMED_COLLECTION_FIELDS } from './evaluation/dnd-dsl-expression-operations.js';
@@ -81,6 +83,12 @@ import { ENDPOINT_KIND, HOST_KIND, queryEnd } from './evaluation/dnd-dsl-relatio
 
 type NamedNode = State | StateValueDecl | Event | Faction | FunctionDeclaration | Location | Npc | Objective | Party | Quest;
 import type { DndDslServices } from './dnd-dsl-module.js';
+
+/** The kind of entity each chain head names, for `: npc` and the like. */
+const HEAD_KINDS: Record<string, ReferenceKind> = {
+    NpcRefItem: 'npc', FactionRefItem: 'faction', PartyRefItem: 'party', CurrentPartyRefItem: 'party',
+    QuestRefItem: 'quest', ObjectiveRefItem: 'objective', LocationRefItem: 'location',
+};
 
 /** The key the frontend's world map is stored under, next to the location names. */
 const WORLD_MAP_KEY = '$world';
@@ -227,8 +235,8 @@ export function registerValidationChecks(services: DndDslServices) {
         Relation: validator.checkRelation,
         RelationRefItem: validator.checkRelationQuery,
         State: validator.checkUniqueStateValues,
-        VariableDeclaration: [validator.checkStateValue, validator.checkStatusDeclaration, validator.checkReservedPartyVariable],
-        SetStatement: [validator.checkStatusAssignment, validator.checkCurrentPartyAssignment],
+        VariableDeclaration: [validator.checkStateValue, validator.checkStatusDeclaration, validator.checkReservedPartyVariable, validator.checkReferenceType],
+        SetStatement: [validator.checkStatusAssignment, validator.checkCurrentPartyAssignment, validator.checkReferenceAssignment],
         CurrentPartyRefItem: validator.checkCurrentParty,
         ForeignRefItem: validator.checkForeignRef,
         IntToBoolExpression: validator.checkStateComparison,
@@ -236,7 +244,7 @@ export function registerValidationChecks(services: DndDslServices) {
         RefChain: [validator.checkRefChainField, validator.checkRefChainIndexes],
         ChainTail: validator.checkChainTail,
         ListLiteral: validator.checkListLiteral,
-        FunctionCall: validator.checkPredefinedCall,
+        FunctionCall: [validator.checkPredefinedCall, validator.checkReferenceArguments],
         ForStatement: validator.checkForSource,
         ChangeOccurrence: validator.checkChangeOccurrenceTarget,
         ThisRefItem: validator.checkThisParentPlacement,
@@ -389,6 +397,47 @@ export class DndDslValidator {
 
     checkUniqueStateValues(e: State, accept: ValidationAcceptor): void {
         this.checkUnique(e.values, accept, 'state value');
+    }
+
+    /** `: npc` and the like: only a local or a parameter can hold a reference, saved state cannot yet. */
+    checkReferenceType(decl: VariableDeclaration, accept: ValidationAcceptor): void {
+        if (!decl.entityType) return;
+        if (nodeToStatePath(decl)) {
+            accept('error', `Only a local variable or a parameter can be typed '${decl.entityType}'.`, { node: decl, property: 'entityType' });
+            return;
+        }
+        // A parameter has no value of its own.
+        if (decl.value) this.checkReferenceValue(decl.value, decl.entityType, decl, 'value', accept);
+    }
+
+    checkReferenceAssignment(stmt: SetStatement, accept: ValidationAcceptor): void {
+        const chain = stmt.target;
+        const head = chainHead(chain);
+        if (chain.rest.length > 0 || chain.indexes.length > 0 || chain.next || chain.field || !isVariableRefItem(head)) return;
+        const kind = head.val.val.ref?.entityType;
+        if (kind) this.checkReferenceValue(stmt.value, kind, stmt, 'value', accept);
+    }
+
+    checkReferenceArguments(call: FunctionCall, accept: ValidationAcceptor): void {
+        const params = call.target?.val.ref?.params ?? [];
+        call.params.forEach((argument, index) => {
+            const kind = params[index]?.entityType;
+            if (kind) this.checkReferenceValue(argument, kind, call, 'params', accept, index);
+        });
+    }
+
+    /** Reports what is known to fail when it runs; an entity only chosen at run time (`this`, a loop variable, a collection item) passes. */
+    private checkReferenceValue<N extends AstNode>(expression: Expression, kind: ReferenceKind, node: N, property: Properties<N>, accept: ValidationAcceptor, index?: number): void {
+        const chain = unwrapExpression(expression);
+        const report = () => accept('error', `Expected an entity of kind '${kind}'.`, { node, property, index });
+        if (!isRefChain(chain)) return report();
+        if (chain.indexes.length > 0 || chain.next) return;
+        // A member or a field of an entity is a value, not an entity.
+        if (chain.rest.length > 0 || chain.field) return report();
+
+        const head = chainHead(chain);
+        const found = isVariableRefItem(head) ? head.val.val.ref?.entityType : HEAD_KINDS[head.$type];
+        if (found && found !== kind) report();
     }
 
     checkStatusDeclaration(decl: VariableDeclaration, accept: ValidationAcceptor): void {
@@ -611,6 +660,10 @@ export class DndDslValidator {
         if (chain.indexes.length === 0 && ((isSetStatement(c) && c.target === chain) || (isChangeOccurrence(c) && c.target === chain))) {
             accept('error', `'.${chain.field}' is read-only and can't be a 'set'/'on change' target.`, { node: chain, property: 'field' });
         }
+        // The served-state evaluator the pages use for a variable's value has no notion of fields, an indexed one is reported in checkRefChainIndexes.
+        if (chain.indexes.length === 0 && this.isInsideEntityVariable(chain)) {
+            accept('error', `'.${chain.field}' works in functions, events, handlers, scripts and quest conditions, not in a variable's value.`, { node: chain, property: 'field' });
+        }
     }
 
     // Location.sublocations nests arbitrarily: every location of the tree, parents before their children.
@@ -721,7 +774,8 @@ export class DndDslValidator {
         const chain = item.$container as RefChain;
         const user = chain.$container;
         if (AstUtils.getContainerOfType(item, isWorld)?.name === item.world) {
-            accept('error', `That is this world: write 'world' instead of 'world "${item.world}"'.`, { node: item, property: 'world' });
+            const instead = item.kind ? `${item.kind} "${item.name}"` : `world -> "${[item.name, ...item.steps].join('" -> "')}"`;
+            accept('error', `That is this world: write ${instead}.`, { node: item, property: 'world' });
         } else if ((user?.$type === 'SetStatement' && (user as SetStatement).target === chain) || (isChangeOccurrence(user) && user.target === chain)) {
             accept('error', `Another world can only be read for now, not changed or watched.`, { node: item });
         } else if (this.isInsideEntityVariable(item)) {

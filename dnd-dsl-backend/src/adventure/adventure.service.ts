@@ -14,10 +14,11 @@ import { FileService } from '../file/file.service.js';
 import { WorldStateService } from '../world-state/world-state.service.js';
 import { CommandService } from '../command/command.service.js';
 import { StateSyncGateway } from '../state-sync/state-sync.gateway.js';
+import { deleteStateFile } from '../world-state/state-file-store.js';
 import type { StateOverlayFile } from '../world-state/state-overlay.types.js';
 import {
     AdventureError, assertName, copyWorld, createWorld, listAdventures, listNamedStates, readNamedState, saveNamedState,
-    statesDir, type AdventureEntry, type NamedState, type WorldRef,
+    statesDir, hasStateToKeep, type AdventureEntry, type NamedState, type WorldRef,
 } from './adventure-store.js';
 import { listFolders, windowsDrives, type FolderListing } from './folder-browser.js';
 
@@ -68,7 +69,7 @@ export class AdventureService implements OnApplicationBootstrap {
         };
     }
 
-    markLoaded(adventure: string, world: string): void {
+    private markLoaded(adventure: string, world: string): void {
         this.adventure = adventure;
         this.world = world;
         this.loaded = true;
@@ -125,13 +126,47 @@ export class AdventureService implements OnApplicationBootstrap {
     async open(adventure: string, world?: string): Promise<void> {
         assertName('adventure', adventure);
         world ??= this.defaultWorld(adventure);
-        assertName('world', world);
-        const { files } = this.fileService.getWorldFiles(adventure, world);
-        await this.worldStateService.loadFromFiles(files, world, this.fileService.getStateFilePath(adventure, world), this.worldRegistry.preparer(adventure, world));
-        this.markLoaded(adventure, world);
+        await this.load(adventure, world);
         this.commandService.resetHistory();
         this.stateSyncGateway.broadcastActiveWorld(adventure, world);
         this.commandService.notifyWorldReloaded();
+    }
+
+    /** Parses the world again after its files were edited: the same world stays active and undo history is kept. */
+    async reload(adventure: string, world: string): Promise<void> {
+        await this.load(adventure, world);
+        this.commandService.notifyWorldReloaded();
+    }
+
+    private async load(adventure: string, world: string): Promise<void> {
+        const { files } = this.fileService.getWorldFiles(adventure, world);
+        await this.worldStateService.loadFromFiles(files, world, this.fileService.getStateFilePath(adventure, world), this.worldRegistry.preparer(adventure, world));
+        this.markLoaded(adventure, world);
+    }
+
+    /**
+     * Puts a world's state back to the declared defaults. What is replaced is kept as a named state; for the open world
+     * the reset is also one undo step, which brings back the script variables a named state does not hold.
+     */
+    async resetState(adventure: string, world: string): Promise<void> {
+        const statePath = this.fileService.getStateFilePath(adventure, world);
+        const dir = statesDir(this.root, { adventure, world });
+        const now = new Date();
+        const name = `before reset ${now.toLocaleString('sv-SE').replaceAll(':', '-')}-${String(now.getMilliseconds()).padStart(3, '0')}`;
+
+        if (!this.loaded || adventure !== this.adventure || world !== this.world) {
+            // Copied unread, so a state file too broken to load can still be reset.
+            if (fs.existsSync(statePath)) {
+                fs.mkdirSync(dir, { recursive: true });
+                fs.copyFileSync(statePath, path.join(dir, `${name}.json`));
+            }
+            deleteStateFile(statePath);
+            return;
+        }
+        await this.commandService.execute({ type: 'RESET_STATE' }, () => {
+            const state = this.worldStateService.snapshotOverlayFile();
+            if (hasStateToKeep(state)) saveNamedState(dir, name, state);
+        });
     }
 
     async create(target: WorldRef): Promise<void> {

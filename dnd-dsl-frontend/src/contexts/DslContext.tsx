@@ -5,6 +5,7 @@ import type { SerializedAstNode, SerializedModel, SerializedRef } from '@dnd-lan
 import { parseReferenceFromSerializedModel } from '@dnd-language/evaluation/dnd-dsl-reference';
 import type { FiredReminder } from '@dnd-language/evaluation/dnd-dsl-reminders';
 import { useStateSync } from '../common/useStateSync';
+import { useRunLog } from '../common/useRunLog';
 
 type DslContext = {
   world: string;
@@ -27,6 +28,9 @@ type DslContext = {
   canRedo: boolean;
   firedReminders: FiredReminder[];
   clearFiredReminder: (id: string) => void;
+  /** The warnings of recent commands (an operator that gave nothing), one group per command, until dismissed. */
+  commandWarnings: CommandWarnings[];
+  clearCommandWarnings: (id: number) => void;
   /** Why the last command, undo or redo was rejected, or null. The world state is left as it was. */
   commandError: string | null;
   clearCommandError: () => void;
@@ -35,7 +39,12 @@ type DslContext = {
   isController: boolean;
   controllerName: string | null;
   claimControl: () => void;
+  /** What has run this session, from every page connected to the server. */
+  runLog: ReturnType<typeof useRunLog>;
 };
+
+export type WarningEvent = Extract<ScriptEvent, { kind: 'warning' }>;
+export type CommandWarnings = { id: number; warnings: WarningEvent[] };
 
 export type ScriptRunResult = {
   ok: boolean;
@@ -67,6 +76,8 @@ export function DslContextNode({ children }: { children: React.ReactNode }) {
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
   const [firedReminders, setFiredReminders] = useState<FiredReminder[]>([]);
+  const [commandWarnings, setCommandWarnings] = useState<CommandWarnings[]>([]);
+  const lastWarningsId = useRef(0);
   const [commandError, setCommandError] = useState<string | null>(null);
   const clearCommandError = useCallback(() => setCommandError(null), []);
 
@@ -78,7 +89,7 @@ export function DslContextNode({ children }: { children: React.ReactNode }) {
     const response = await fetch(endpoint, { method: 'POST' });
     if (!response.ok) {
       const body = await response.json().catch(() => null);
-      const errors = Array.isArray(body?.errors) ? (body.errors as string[]) : ['Parse failed'];
+      const errors = Array.isArray(body?.errors) ? (body.errors as string[]) : [typeof body?.message === 'string' ? body.message : 'Parse failed'];
       console.warn('World reparse failed', errors);
       return { ok: false, errors };
     }
@@ -106,6 +117,8 @@ export function DslContextNode({ children }: { children: React.ReactNode }) {
     setWorldState(responseJson?.World ? responseJson : undefined);
   };
 
+  const runLog = useRunLog();
+
   const applyCommandResponse = (res: CommandResponse) => {
     setWorldState(res.worldState);
     setCanUndo(res.canUndo);
@@ -116,6 +129,15 @@ export function DslContextNode({ children }: { children: React.ReactNode }) {
         return [...prev, ...res.firedReminders!.filter(r => !existingIds.has(r.id))];
       });
     }
+  };
+
+  const recordWarnings = (res: CommandResponse) => {
+    const warnings = (res.events ?? []).filter((e): e is WarningEvent => e.kind === 'warning');
+    if (warnings.length) setCommandWarnings(prev => [...prev, { id: ++lastWarningsId.current, warnings }]);
+  };
+
+  const clearCommandWarnings = (id: number) => {
+    setCommandWarnings(prev => prev.filter(w => w.id !== id));
   };
 
   const clearFiredReminder = (id: string) => {
@@ -131,7 +153,9 @@ export function DslContextNode({ children }: { children: React.ReactNode }) {
     setAdventure(nextAdventure);
     setWorld(nextWorld);
     setFiredReminders([]);
+    setCommandWarnings([]);
     setCommandError(null);
+    runLog.clear();
   };
 
   // A new source folder leaves no world open: the pages wait for one to be chosen from it.
@@ -144,7 +168,9 @@ export function DslContextNode({ children }: { children: React.ReactNode }) {
     setCanUndo(false);
     setCanRedo(false);
     setFiredReminders([]);
+    setCommandWarnings([]);
     setCommandError(null);
+    runLog.clear();
   };
 
   // After a dropped connection: follow the folder and the world the server has now. A server that lost its world
@@ -169,7 +195,10 @@ export function DslContextNode({ children }: { children: React.ReactNode }) {
 
   // Live sync across every open page/tab/device: applyCommandResponse handles a broadcast from another page exactly like
   // one from this page's own request; catchUp handles anything missed while this page was disconnected.
-  const { isController, controllerName, claimControl, clientId } = useStateSync(applyCommandResponse, catchUp, adoptWorld, adoptSourceFolder, () => setFilesVersion(version => version + 1));
+  const { isController, controllerName, claimControl, clientId } = useStateSync(
+    // The server broadcasts to the sender too, so recording only here lists each run once.
+    response => { applyCommandResponse(response); runLog.record(response); recordWarnings(response); },
+    catchUp, adoptWorld, adoptSourceFolder, () => setFilesVersion(version => version + 1));
 
   // A rejected command (HTTP 400) carries `{ message }` instead of a CommandResponse. Applying it would
   // replace the world state with undefined and blank every page, so it is shown as an error instead
@@ -265,8 +294,10 @@ export function DslContextNode({ children }: { children: React.ReactNode }) {
       getByReference,
       execute, runScript, undo, redo, canUndo, canRedo,
       firedReminders, clearFiredReminder,
+      commandWarnings, clearCommandWarnings,
       commandError, clearCommandError,
       isController, controllerName, claimControl,
+      runLog,
     }}>
       {children}
     </DslContext.Provider>

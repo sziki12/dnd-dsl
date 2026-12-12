@@ -59,6 +59,11 @@ export type RunScriptCommand = {
   source: string;
 };
 
+/** Back to the declared defaults of the world; one HistoryEntry. */
+export type ResetStateCommand = {
+  type: 'RESET_STATE';
+};
+
 export type Command =
   | AdvanceTimeCommand
   | AckReminderCommand
@@ -66,7 +71,8 @@ export type Command =
   | AssignRuntimeVariableCommand
   | CallFunctionCommand
   | TriggerEventCommand
-  | RunScriptCommand;
+  | RunScriptCommand
+  | ResetStateCommand;
 
 /** One observable effect of running a command's code, in the order it executed:
  *  a `print`,
@@ -85,7 +91,9 @@ export type ScriptEvent =
   | { kind: 'print'; value: unknown; depth: number }
   | { kind: 'write'; path: string; value: unknown; depth: number }
   | { kind: 'trigger'; eventName: string; depth: number }
-  | { kind: 'handler'; label: string; depth: number };
+  | { kind: 'handler'; label: string; depth: number }
+  /** An operator gave nothing although its operands are values; `at` is `file:line`, `script:line` or a variable's path. */
+  | { kind: 'warning'; message: string; expression: string; at?: string; depth: number };
 
 export type CommandResponse = {
   worldState: any;

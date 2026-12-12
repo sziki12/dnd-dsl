@@ -6,18 +6,21 @@ const CLIENT_ID_KEY = 'dnd-dsl-client-id';
 const DISPLAY_NAME_KEY = 'dnd-dsl-display-name';
 const RECONNECT_DELAY_MS = 2000;
 
+// Not crypto.randomUUID: it only exists on https or localhost, and other devices open the app over plain http.
+const newClientId = () => crypto.getRandomValues(new Uint32Array(4)).join('-');
+
 // Per-tab identity (sessionStorage), not shared across tabs even on the same device -
 // this is what StateSyncGateway keys "who is in control" on. Not real auth - a self-reported id.
 function getOrCreateClientId(): string {
   try {
     let id = sessionStorage.getItem(CLIENT_ID_KEY);
     if (!id) {
-      id = crypto.randomUUID();
+      id = newClientId();
       sessionStorage.setItem(CLIENT_ID_KEY, id);
     }
     return id;
   } catch {
-    return crypto.randomUUID();
+    return newClientId();
   }
 }
 

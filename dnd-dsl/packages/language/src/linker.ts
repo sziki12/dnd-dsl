@@ -1,7 +1,7 @@
 import { DefaultLinker, isLinkingError } from "langium";
 import type { AstNode, AstNodeDescription, LinkingError, ReferenceInfo } from "langium";
 import { isLocation, isObjective } from "./generated/ast.js";
-import { childSlot } from "./scope-provider.js";
+import { childSlot, isRootName } from "./scope-provider.js";
 
 /** How a candidate for a bare name is told apart from the others, and how it is written in full. */
 interface Candidate
@@ -19,6 +19,11 @@ export class DndLinker extends DefaultLinker
     protected override createLinkingError(refInfo: ReferenceInfo, targetDescription?: AstNodeDescription): LinkingError
     {
         const error = super.createLinkingError(refInfo, targetDescription);
+        if (isRootName(refInfo.container, refInfo.property, refInfo.index))
+        {
+            const names = this.scopeProvider.getScope(refInfo).getAllElements().map(description => description.name).distinct().toArray();
+            return { ...error, message: `"${refInfo.reference.$refText}" is not a top-level location of this world. Available: ${names.join(", ")}.` };
+        }
         const slot = childSlot(refInfo.container, refInfo.property, refInfo.index);
         if (!slot?.owner) return error;
 

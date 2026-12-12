@@ -7,7 +7,7 @@ import {
 import fs from 'fs';
 import path from 'path';
 import type { Readable } from 'stream';
-import { isSafeSegment } from '../common/safe-segment.js';
+import { isSafeSegment, isUsableFolderName } from '../common/safe-segment.js';
 
 // A location's map image lives at <adventure>/Maps/<location>/<file>, and <adventure>/Maps.json maps
 // location name -> file name. Uploading writes the new file, points Maps.json at it, then deletes the old one.
@@ -53,19 +53,6 @@ export function contentTypeFor(fileName: string): string {
  */
 export function isImageUploadType(contentType: string | undefined): boolean {
     return /^(image\/[\w.+-]+|application\/octet-stream)\s*(;|$)/i.test(contentType ?? '');
-}
-
-const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
-
-/** A location name that can be a folder name on every platform the app runs on. */
-export function isUsableFolderName(name: unknown): name is string {
-    return (
-        isSafeSegment(name) &&
-        name.length <= 120 &&
-        !/[<>:"|?*\x00-\x1f]/.test(name) &&
-        !/[. ]$/.test(name) &&
-        !WINDOWS_RESERVED.test(name)
-    );
 }
 
 function mappingFile(adventurePath: string): string {

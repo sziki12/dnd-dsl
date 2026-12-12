@@ -1,28 +1,23 @@
-import { BadRequestException, Body, Controller, Get, Post, Query } from '@nestjs/common';
-import fs from "fs"
-import { basename } from "path"
+import { Body, Controller, Get, Post, Query } from '@nestjs/common';
 import { type FileDto } from "./dto/save-file.dto.js"
 import { FileService } from './file.service.js';
-import { WorldStateService } from '../world-state/world-state.service.js';
-import { StateSyncGateway } from '../state-sync/state-sync.gateway.js';
-import { EMPTY_STATE_OVERLAY, type StateOverlayFile } from '../world-state/state-overlay.types.js';
-import { isSafeSegment, readMapView, writeMapView, type MapViewEntry } from './map-view-store.js';
-import { readLayout, writeLayout, type Layout } from './layout-store.js';
+import { AdventureService } from '../adventure/adventure.service.js';
+import type { StateOverlayFile } from '../world-state/state-overlay.types.js';
+import type { MapViewEntry } from './map-view-store.js';
+import type { Layout } from './layout-store.js';
 
 @Controller('file')
 export class FileController {
 
     constructor(
         private readonly fileService: FileService,
-        private readonly worldStateService: WorldStateService,
-        private readonly stateSyncGateway: StateSyncGateway,
+        private readonly adventureService: AdventureService,
       ) {}
 
     // A world is one file or several (see adventure-store.ts); `file` names one of them and may be left out for one file.
     @Get('list')
     listFiles(@Query('adventure') adventure: string, @Query('world') world: string): { kind: 'file' | 'folder'; files: string[] } {
-        const { kind, files } = this.fileService.getWorldFiles(adventure, world)
-        return { kind, files: files.map(file => basename(file)) };
+        return this.fileService.listWorldFiles(adventure, world);
     }
 
     @Get('adventure')
@@ -32,23 +27,19 @@ export class FileController {
 
     @Post('save')
     saveDnDFile(@Body() dto: FileDto): { success: boolean } {
-        const dndFilePath = this.fileService.getWorldFilePath(dto.identifier.adventure, dto.identifier.world, dto.file)
-        fs.writeFileSync(`${dndFilePath}`, dto.content, 'utf-8');
-        this.stateSyncGateway.broadcastFilesChanged();
+        this.fileService.writeWorldFile(dto.identifier.adventure, dto.identifier.world, dto.file, dto.content);
         return { success: true };
     }
 
     @Get('load')
     loadDnDFile(@Query('adventure') adventure: string, @Query('world') world: string, @Query('file') file?: string): FileDto {
-        const dndFilePath = this.fileService.getWorldFilePath(adventure, world, file)
-        const fileContent = fs.readFileSync(`${dndFilePath}`, 'utf-8');
-        return { content: fileContent, identifier:{adventure, world}, file: basename(dndFilePath) };
+        const { name, content } = this.fileService.readWorldFile(adventure, world, file);
+        return { content, identifier: { adventure, world }, file: name };
     }
 
     @Post('new')
     newFile(@Body() body: { adventure: string; world: string; file: string }): { file: string } {
         const file = this.fileService.addWorldFile(body?.adventure, body?.world, body?.file);
-        this.stateSyncGateway.broadcastFilesChanged();
         return { file };
     }
 
@@ -59,7 +50,7 @@ export class FileController {
         @Query('location') location: string,
         @Body() positions: Layout
     ): { success: boolean } {
-        writeLayout(this.fileService.getLayoutFilePath(adventure, world), location, positions);
+        this.fileService.writeLayout(adventure, world, location, positions);
         return { success: true };
     }
 
@@ -69,7 +60,7 @@ export class FileController {
         @Query('world') world: string,
         @Query('location') location: string,
     ): Layout {
-        return readLayout(this.fileService.getLayoutFilePath(adventure, world), location);
+        return this.fileService.readLayout(adventure, world, location);
     }
 
     // Map view settings (colours, labels, node size, ...) per location. An empty body clears the location's entry.
@@ -80,7 +71,7 @@ export class FileController {
         @Query('location') location: string,
         @Body() settings: MapViewEntry,
     ): { success: boolean } {
-        writeMapView(this.viewFilePath(adventure, world), location, settings);
+        this.fileService.writeMapView(adventure, world, location, settings);
         return { success: true };
     }
 
@@ -90,26 +81,17 @@ export class FileController {
         @Query('world') world: string,
         @Query('location') location: string,
     ): MapViewEntry {
-        return readMapView(this.viewFilePath(adventure, world), location);
-    }
-
-    private viewFilePath(adventure: string, world: string): string {
-        if (!isSafeSegment(adventure) || !isSafeSegment(world)) throw new BadRequestException('Invalid adventure or world.');
-        return this.fileService.getViewFilePath(adventure, world);
+        return this.fileService.readMapView(adventure, world, location);
     }
 
     @Get('state/load')
     loadState(@Query('adventure') adventure: string, @Query('world') world: string): StateOverlayFile {
-        const statePath = this.fileService.getStateFilePath(adventure, world);
-        if (!fs.existsSync(statePath)) return EMPTY_STATE_OVERLAY;
-        return JSON.parse(fs.readFileSync(statePath, 'utf-8'));
+        return this.fileService.readState(adventure, world);
     }
 
     @Post('state/reset')
-    resetState(@Query('adventure') adventure: string, @Query('world') world: string): { success: boolean } {
-        const statePath = this.fileService.getStateFilePath(adventure, world);
-        if (fs.existsSync(statePath)) fs.unlinkSync(statePath);
-        this.worldStateService.resetOverlay();
+    async resetState(@Query('adventure') adventure: string, @Query('world') world: string): Promise<{ success: boolean }> {
+        await this.adventureService.resetState(adventure, world);
         return { success: true };
     }
 }
