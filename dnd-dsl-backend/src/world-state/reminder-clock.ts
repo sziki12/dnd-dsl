@@ -13,15 +13,18 @@ export class ReminderClock {
   }
 
   /**
-   * Advances the clock and moves every now-due reminder into `fired` (effectRan starts false:
-   * CommandService flips it after running the effect, since only it has interpreter access).
-   * Returns the newly fired ones.
+   * Moves the clock to the earliest reminder due by `until` and fires every reminder of that round, in
+   * scheduling order (effectRan starts false: CommandService flips it after running the effect, since only
+   * it has interpreter access). Returns nothing, and leaves the clock alone, when none is due.
    */
-  advance(deltaRounds: number): FiredReminder[] {
-    this.now += deltaRounds;
-    const due = this.reminders.filter(r => r.fireAtRound <= this.now);
-    this.reminders = this.reminders.filter(r => r.fireAtRound > this.now);
-    const justFired: FiredReminder[] = due.map(r => ({
+  fireNext(until: number): FiredReminder[] {
+    const due = this.reminders.filter(r => r.fireAtRound <= until);
+    if (due.length === 0) return [];
+    const round = Math.min(...due.map(r => r.fireAtRound));
+    this.now = Math.max(this.now, round);
+    const batch = due.filter(r => r.fireAtRound === round);
+    this.reminders = this.reminders.filter(r => !batch.includes(r));
+    const justFired: FiredReminder[] = batch.map(r => ({
       id: r.id,
       label: r.label,
       severity: r.severity,

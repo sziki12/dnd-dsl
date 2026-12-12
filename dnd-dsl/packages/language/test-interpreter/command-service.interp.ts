@@ -748,6 +748,56 @@ event "Boom"
         expect(gold()).toBe(0);
     });
 
+    test("ADVANCE_TIME goes due round by due round: a reminder a body schedules within the span fires too, at its own time", async () => {
+        const { worldState, commands, gold } = await setup(`
+world "T"
+
+location "Town"
+    let Gold = 0
+
+function tick
+    set location "Town" . Gold = location "Town" . Gold + 1
+    remind "Tick" after 1 hour do
+        call tick
+    end
+
+event "Start"
+    call tick
+`);
+        await commands.execute({ type: "TRIGGER_EVENT", eventName: "Start" });
+        const res: any = await commands.execute({ type: "ADVANCE_TIME", amount: 5, unit: "hour" });
+
+        expect(gold()).toBe(6);
+        expect(res.firedReminders.map((r: any) => r.firedAtRound)).toEqual([600, 1200, 1800, 2400, 3000]);
+        expect(worldState.clock.now).toBe(3000);
+        expect(worldState.clock.reminders.map(r => r.fireAtRound)).toEqual([3600]);
+        commands.undo(CLIENT);
+        expect([gold(), worldState.clock.now]).toEqual([1, 0]);
+    });
+
+    test("ADVANCE_TIME: a reminder that keeps scheduling itself without delay stops the step and changes nothing", async () => {
+        const { worldState, commands, gold } = await setup(`
+world "T"
+
+location "Town"
+    let Gold = 0
+
+function loop
+    set location "Town" . Gold = location "Town" . Gold + 1
+    remind "Again" after 0 rounds do
+        call loop
+    end
+
+event "Start"
+    remind "First" after 1 round do
+        call loop
+    end
+`);
+        await commands.execute({ type: "TRIGGER_EVENT", eventName: "Start" });
+        await expect(commands.execute({ type: "ADVANCE_TIME", amount: 1, unit: "hour" })).rejects.toThrow(/keeps scheduling itself/);
+        expect([gold(), worldState.clock.now, worldState.clock.reminders.length]).toEqual([0, 0, 1]);
+    });
+
     test("ADVANCE_TIME: a failure after the clock moved puts the clock back", async () => {
         const { worldState, commands } = await setup();
         const recheck = interpreter.recheckQuestStatuses.bind(interpreter);

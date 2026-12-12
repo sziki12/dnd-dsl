@@ -23,6 +23,9 @@ import {
   TriggerEventCommand,
 } from '@dnd-language/evaluation/dnd-dsl-commands.js';
 
+/** The most due rounds one ADVANCE_TIME runs reminders for. */
+export const MAX_REMINDER_STEPS = 10_000;
+
 /** Represents the state of the world at a specific point in time. */
 type RuntimeStateSnapshot = {
   overlay: Record<string, unknown>;
@@ -184,39 +187,49 @@ export class CommandService {
     const model = this.worldStateService.getModel();
     if (!model) throw new Error('No model loaded');
 
-    const justFired = this.worldStateService.clock.advance(durationToRounds(cmd.amount, cmd.unit));
+    const clock = this.worldStateService.clock;
+    const until = clock.now + durationToRounds(cmd.amount, cmd.unit);
 
     const state = this.worldStateService.getWorldState();
     state.runtimeVariables ??= {};
+    const justFired: FiredReminder[] = [];
     const firedFromBodies: FiredReminder[] = [];
     const allEvents: InterpreterEvent[] = [];
     const warnedNodes = new Set<AstNode>();
-    for (const reminder of justFired) {
-      if (!reminder.bodyLocator) continue;
-      const codeBlock = resolveRemindBodyLocator(model, reminder.bodyLocator);
-      if (!codeBlock) {
-        console.warn(`Reminder '${reminder.id}' effect body no longer resolves - skipping.`);
-        continue;
+    // Due round by due round, so each body runs at its own time and a reminder a body schedules within the span fires too.
+    for (let steps = 0, batch = clock.fireNext(until); batch.length > 0; batch = clock.fireNext(until)) {
+      if (++steps > MAX_REMINDER_STEPS) {
+        throw new Error(`More than ${MAX_REMINDER_STEPS} reminder rounds in one time step: a reminder probably keeps scheduling itself without delay.`);
       }
-      // The saved locals are laid over the runtime variables, cloned so a run cannot change what undo restores.
-      const scope = reminder.locals
-        ? Object.assign(Object.create(state.runtimeVariables), structuredClone(reminder.locals))
-        : state.runtimeVariables;
-      const ctx = this.newEvalContext(model, scope, { firedReminders: firedFromBodies, events: allEvents, warnedNodes });
-      try {
-        this.interpreterService.runCodeBlock(ctx, codeBlock);
-        this.flushPendingWrites(ctx);
-        reminder.effectRan = true;
-      } catch (e) {
-        console.error(`Reminder '${reminder.id}' effect body threw:`, e);
+      justFired.push(...batch);
+      for (const reminder of batch) {
+        if (!reminder.bodyLocator) continue;
+        const codeBlock = resolveRemindBodyLocator(model, reminder.bodyLocator);
+        if (!codeBlock) {
+          console.warn(`Reminder '${reminder.id}' effect body no longer resolves - skipping.`);
+          continue;
+        }
+        // The saved locals are laid over the runtime variables, cloned so a run cannot change what undo restores.
+        const scope = reminder.locals
+          ? Object.assign(Object.create(state.runtimeVariables), structuredClone(reminder.locals))
+          : state.runtimeVariables;
+        const ctx = this.newEvalContext(model, scope, { firedReminders: firedFromBodies, events: allEvents, warnedNodes });
+        try {
+          this.interpreterService.runCodeBlock(ctx, codeBlock);
+          this.flushPendingWrites(ctx);
+          reminder.effectRan = true;
+        } catch (e) {
+          console.error(`Reminder '${reminder.id}' effect body threw:`, e);
+        }
       }
-    }
 
-    // Time passing can satisfy a quest condition too, and a reminder body may have changed state.
-    const questCtx = this.newEvalContext(model, state.runtimeVariables, { firedReminders: firedFromBodies, events: allEvents, warnedNodes });
-    this.interpreterService.recheckQuestStatuses(questCtx);
-    this.flushPendingWrites(questCtx);
-    this.worldStateService.clock.addFired(firedFromBodies);
+      // A reminder body may have satisfied a quest condition, which the next round's bodies should see.
+      this.recheckAfterTime(model, state.runtimeVariables, firedFromBodies, allEvents, warnedNodes);
+    }
+    clock.now = until;
+    // Time passing can satisfy a quest condition too.
+    this.recheckAfterTime(model, state.runtimeVariables, firedFromBodies, allEvents, warnedNodes);
+    clock.addFired(firedFromBodies);
 
     this.commit(cmd, previous);
     return { ...this.buildResponse(), firedReminders: [...justFired, ...firedFromBodies], events: this.encodeEvents(allEvents) };
@@ -227,6 +240,12 @@ export class CommandService {
    *  (scope/reminders are copies, entity writes are deferred), then commits
    *  everything as one HistoryEntry. A parse or runtime failure commits nothing.
    **/
+  private recheckAfterTime(model: Model, scope: Record<string, unknown>, firedReminders: FiredReminder[], events: InterpreterEvent[], warnedNodes: Set<AstNode>): void {
+    const ctx = this.newEvalContext(model, scope, { firedReminders, events, warnedNodes });
+    this.interpreterService.recheckQuestStatuses(ctx);
+    this.flushPendingWrites(ctx);
+  }
+
   private async executeRunScript(cmd: RunScriptCommand, previous: RuntimeStateSnapshot): Promise<CommandResponse> {
     const model = this.worldStateService.getModel();
     if (!model) throw new Error('No world is loaded');
