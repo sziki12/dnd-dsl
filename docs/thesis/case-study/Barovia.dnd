@@ -1,0 +1,164 @@
+world "Barovia"
+
+state Fate { Bound, Freed, Lost }
+let spiritsFreed = false
+party "Mist Walkers"
+    description "The adventurers the mists brought to Barovia."
+    let Clues = ["A note pinned to the door"]
+    let Lantern = object
+        let Oil = 3
+        let isLit = false
+        description "A hooded lantern, one flask burns for an hour."
+    end
+
+party "Other Party"
+
+function lightLantern
+    param p: party
+    when p.Lantern and p.Lantern.Oil > 0 do
+        set p.Lantern.Oil = p.Lantern.Oil - 1
+        p.Lantern.isLit = true
+        print "Lantern is lit for 1 hour, remaining oil: " + p.Lantern.Oil
+        remind "Lantern has extinguished" after 1 hour 
+        do 
+            p.Lantern.isLit = false
+        end 
+    otherwise do
+        print "Party has no lantern!"
+    end
+
+function checkLantern
+    param p: party
+    when p.Lantern do
+        when p.Lantern.isLit do
+            print "The lantern is lit."
+        otherwise do
+            print "The lantern is dark."
+        end
+    otherwise do
+        print "Party has no lantern!"
+    end
+
+location "Village of Barovia"
+    entry "Lane"
+    let Dread = 0
+    description "A fog-bound village under the shadow of Castle Ravenloft."
+    sublocations
+        location "Lane"
+            exit "To the house" to "Death House" -> "Entrance Hall"
+            exit "To the inn" to "Blood on the Vine"
+            exit "To the church" to "Churchyard"
+            let Torches = 0
+        location "Blood on the Vine"
+            exit "Out" to "Lane"
+        location "Churchyard"
+            exit "Out" to "Lane"
+            let Risen = false
+            let computed Restless = this . Risen or parent . Dread >= 2
+    end
+
+location "Death House"
+    entry "Entrance Hall"
+    let Dread = 0
+    let computed Haunted = this . Dread >= 3
+    on change this . Dread when this . Dread >= 3 do
+        trigger "The Walls Bleed"
+    end
+    description "A townhouse that does not look as empty as it is."
+    sublocations
+        location "Entrance Hall"
+            exit "Out" to "Village of Barovia" -> "Lane"
+            exit "Upstairs" to "Children's Room"
+            exit "Down" to "Basement" ["hidden"] ["dc": 15]
+        location "Children's Room"
+            exit "Back" to "Entrance Hall"
+        location "Basement"
+            exit "Up" to "Entrance Hall"
+    end
+
+faction "Durst Family"
+    description "The family that once lived in the house on the lane."
+    let Shame = 0
+    on trigger "Wake the Mound" do
+        set this . Shame = this . Shame + 1
+    end
+
+npc "Rose"
+    description "A girl who begs the party to look after her brother."
+    let Spirit : Fate = Fate::Bound
+    on change this . Spirit to Fate::Freed do
+        print "Rose fades, smiling"
+        when npc "Thorn".Spirit is Fate::Freed do
+            set world.spiritsFreed to true
+        end
+    end
+    "Member of" faction "Durst Family"
+        let Role = "Daughter"
+
+npc "Thorn"
+    description "Her little brother, never without his doll."
+    let Spirit : Fate = Fate::Bound
+    on change this.Spirit to Fate::Freed do
+        print "Thorn fades away peacefully."
+        when npc "Rose".Spirit is Fate::Freed do
+            set world.spiritsFreed to true
+        end
+    end
+    "Member of" faction "Durst Family"
+        let Role = "Son"
+
+function keepsNerve param bonus
+    description "A save against the house: d20 plus bonus against 10 plus its Dread."
+    let roll = call predefined random with 1, 20
+    when roll + bonus >= 10 + location "Death House" . Dread do
+        return true
+    end
+    return false
+
+function addClue param clue
+    description "Notes a clue the party found."
+    when not call predefined contains with party "Mist Walkers" . Clues, clue do
+        call predefined append with party "Mist Walkers" . Clues, clue
+    end
+    print "Clues so far: " + call predefined length with party "Mist Walkers" . Clues
+
+on trigger "The Walls Bleed" do
+    call addClue with "Blood in the walls"
+end
+
+event "The Walls Bleed"
+    description "Blood seeps from the plaster of the Death House."
+    set location "Death House" . Dread = location "Death House" . Dread + 1
+    remind "The bleeding stops" after 10 minutes severity warning
+
+event "Wake the Mound"
+    description "Something stirs under the bones in the basement."
+    set location "Death House" . Dread = location "Death House" . Dread + 2
+    complete objective from quest "Death House" -> "Descend to the basement"
+    when call keepsNerve with 0 do
+        print "The party holds its ground."
+    otherwise do
+        print "The party flees up the stairs."
+    end
+    remind "The dead stir in the churchyard" after 2 days severity urgent show on location "Village of Barovia" -> "Churchyard" do
+        set location "Village of Barovia" -> "Churchyard" . Risen = true
+    end
+
+quest "Death House"
+    description "Find out what is wrong with the house on the lane."
+    enabled on location "Village of Barovia" -> "Lane" . Torches >= 1
+    requirement objective completed "Descend to the basement" and objective completed "Lay the children to rest"
+    on completed
+        for child in relation npc "Member of" faction "Durst Family" do
+            print child . name + " is at peace."
+        end
+        set faction "Durst Family" . Shame = 0
+    objective "Find the children's room"
+    objective "Descend to the basement"
+    objective "Lay the children to rest"
+        requirement npc "Rose" . Spirit is Fate::Freed and npc "Thorn" . Spirit is Fate::Freed
+
+quest "Beyond the Mists"
+    description "Find a way out of Barovia."
+    enabled on quest completed "Death House"
+    objective "Reach the village gate"
