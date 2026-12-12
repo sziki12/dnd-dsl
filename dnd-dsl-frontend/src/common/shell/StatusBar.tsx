@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import UndoIcon from '@mui/icons-material/Undo';
 import RedoIcon from '@mui/icons-material/Redo';
 import FiberManualRecordIcon from '@mui/icons-material/FiberManualRecord';
@@ -39,25 +39,22 @@ export default function StatusBar() {
   const loaded = worldState !== undefined;
   const clock = loaded ? formatClock((worldState as any).clock ?? 0) : formatClock(0);
 
-  const refreshAgenda = async () => {
-    const response = await fetch(`${BackendURL}/world/agenda`);
-    setAgenda(await response.json());
-  };
+  const agendaRequest = useRef(0);
 
-  const toggleAgenda = () => {
-    if (!agendaOpen) refreshAgenda();
-    setAgendaOpen(!agendaOpen);
-  };
+  // Every command, undo, redo, reset and other page's change replaces worldState, so it is the cue to refetch.
+  useEffect(() => {
+    if (!agendaOpen) return;
+    const request = ++agendaRequest.current;
+    fetch(`${BackendURL}/world/agenda`)
+      .then(response => response.json())
+      .then(next => { if (request === agendaRequest.current) setAgenda(next); });
+  }, [agendaOpen, worldState]);
 
-  const advance = async (amount: number, unit: 'round' | 'hour' | 'day') => {
-    await execute({ type: 'ADVANCE_TIME', amount, unit });
-    if (agendaOpen) refreshAgenda();
-  };
+  const toggleAgenda = () => setAgendaOpen(!agendaOpen);
 
-  const ack = async (reminderId: string) => {
-    await execute({ type: 'ACK_REMINDER', reminderId });
-    refreshAgenda();
-  };
+  const advance = (amount: number, unit: 'round' | 'hour' | 'day') => execute({ type: 'ADVANCE_TIME', amount, unit });
+
+  const ack = (reminderId: string) => execute({ type: 'ACK_REMINDER', reminderId });
 
   const saveDisplayName = () => setDisplayName(nameInput);
 
