@@ -24,14 +24,14 @@ export default function ActivityBar({ sidebarShown, onToggleSidebar }: { sidebar
   const fallbackLocation = locationNames ?? (firstLocation === undefined ? undefined : [firstLocation]);
 
   const items = [
-    {
+    /*{
       id: 'home',
       icon: <HomeOutlinedIcon />,
       label: 'Home',
       active: pathname === '/',
       onClick: () => navigate('/'),
       disabled: false,
-    },
+    },*/
     {
       id: 'locations',
       icon: <RoomOutlinedIcon />,
