@@ -32,7 +32,9 @@
         "build:clean": "npm run clean && npm run build",
         "langium:generate": "langium generate",
         "langium:watch": "langium generate --watch",
-        "test": "vitest run"
+        "test": "vitest run",
+        "test:cov": "vitest run --coverage",
+        "test:interp:cov": "vitest run --config vitest.interpreter.config.ts --coverage"
     },
     "dependencies": {
         "langium": "~4.2.0"
