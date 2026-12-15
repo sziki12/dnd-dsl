@@ -18,6 +18,8 @@ import {
   settingsToCssVars,
   settingsToStored,
   toggleExpanded,
+  ARROW_MIN,
+  WIDTH_MAX,
   type MapViewSettings,
 } from './map-view-settings';
 
@@ -27,7 +29,7 @@ describe('defaults', () => {
       version: 1,
       labels: true,
       nodes: { visible: true, opacity: 1, sizeMode: 'map', size: 1 },
-      edges: { visible: true },
+      edges: { visible: true, arrow: 1, widths: { exit: 1, sublocation: 1 } },
       colors: {},
       tagRules: [],
       expanded: [],
@@ -55,7 +57,7 @@ describe('sanitizeSettings', () => {
       version: 1,
       labels: false,
       nodes: { visible: false, opacity: 0.4, sizeMode: 'screen', size: 1.5 },
-      edges: { visible: false },
+      edges: { visible: false, arrow: 0.5, widths: { exit: 2.5, sublocation: 4 } },
       colors: { all: '#112233', exit: '#abcdef' },
       tagRules: [{ tag: 'Hidden', value: 'true', style: { color: '#445566', dash: true, opacity: 0.4, suffix: '!' } }],
       expanded: ['Castle', 'Docks'],
@@ -79,6 +81,13 @@ describe('sanitizeSettings', () => {
     expect(s.nodes.size).toBe(SIZE_MAX);
     expect(sanitizeSettings({ nodes: { opacity: -3, size: 0 } }).nodes).toMatchObject({ opacity: 0, size: SIZE_MIN });
     expect(sanitizeSettings({ nodes: { opacity: NaN, size: '2' } }).nodes).toMatchObject({ opacity: 1, size: 1 });
+  });
+
+  test('arrow size and edge widths are clamped, and settings saved before them get the defaults', () => {
+    expect(sanitizeSettings({ edges: { arrow: 0, widths: { exit: 99, sublocation: 'x' } } }).edges).toEqual({
+      visible: true, arrow: ARROW_MIN, widths: { exit: WIDTH_MAX, sublocation: 1 },
+    });
+    expect(sanitizeSettings({ edges: { visible: false } }).edges).toEqual({ visible: false, arrow: 1, widths: { exit: 1, sublocation: 1 } });
   });
 
   test('bad colours and unknown scopes are dropped, hex is lower-cased', () => {
@@ -145,7 +154,12 @@ describe('setColor and resolveColor', () => {
 describe('settingsToCssVars', () => {
   test('no custom colour: no colour variables, so the theme applies', () => {
     const vars = settingsToCssVars(defaultSettings(), 'map');
-    expect(Object.keys(vars)).toEqual(['--map-node-opacity']);
+    expect(Object.keys(vars).filter(k => k.startsWith('--map-color') || k.startsWith('--map-fill'))).toEqual([]);
+  });
+
+  test('each edge kind gets its width', () => {
+    const s = { ...defaultSettings(), edges: { ...defaultSettings().edges, widths: { exit: 3, sublocation: 0.5 } } };
+    expect(settingsToCssVars(s, 'map')).toMatchObject({ '--map-width-exit': '3', '--map-width-sublocation': '0.5' });
   });
 
   test('a node colour sets its border colour and a tinted fill; an edge colour only the colour', () => {
@@ -176,7 +190,7 @@ describe('settingsToClasses', () => {
   });
 
   test('each switch maps to its class', () => {
-    const s: MapViewSettings = { ...defaultSettings(), labels: false, edges: { visible: false }, nodes: { ...defaultSettings().nodes, visible: false } };
+    const s: MapViewSettings = { ...defaultSettings(), labels: false, edges: { ...defaultSettings().edges, visible: false }, nodes: { ...defaultSettings().nodes, visible: false } };
     expect(settingsToClasses(s, 'map')).toEqual(['map-hide-labels', 'map-hide-nodes', 'map-hide-edges']);
   });
 

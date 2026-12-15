@@ -10,5 +10,14 @@ export default defineConfig({
       { find: '@dnd-cli', replacement: path.resolve(__dirname, './src/dnd-language/cli/src') },
     ],
   },
-  test: { include: ['src/**/*.test.ts'] },
+  test: {
+    include: ['src/**/*.test.ts'],
+    coverage: {
+      provider: 'v8',
+      reporter: ['text-summary', 'html', 'json'],
+      // Components (.tsx) are checked in the browser; the mirror is covered by the language package.
+      include: ['src/**/*.ts'],
+      exclude: ['src/dnd-language/**', 'src/**/*.test.ts', 'src/**/*.d.ts'],
+    },
+  },
 });

@@ -24,5 +24,17 @@ export default defineConfig({
             { find: /^langium$/, replacement: `${langium}/index.js` },
         ],
     },
-    test: { deps: { interopDefault: true }, include: ['test-interpreter/**/*.interp.ts'] },
+    test: {
+        deps: { interopDefault: true },
+        include: ['test-interpreter/**/*.interp.ts'],
+        // Measures the backend services the harness drives; the language code is covered by the normal suite.
+        coverage: {
+            provider: 'v8',
+            allowExternal: true,
+            include: [`${backend}/src/**/*.ts`],
+            exclude: [`${backend}/src/dnd-language/**`, '**/*.spec.ts'],
+            reporter: ['text-summary', 'html', 'json'],
+            reportsDirectory: 'coverage-interpreter',
+        },
+    },
 });

@@ -4,6 +4,8 @@ import { IMAGE_ACCEPT, validateImageFile } from './map-image';
 import ExitTagStyles from './ExitTagStyles';
 import type { ExitTag } from './exit-tags';
 import {
+  ARROW_MAX,
+  ARROW_MIN,
   DEFAULT_COLORS,
   defaultSettings,
   resolveColor,
@@ -13,6 +15,8 @@ import {
   type NodeSizeMode,
   type StyleKind,
   type ViewMode,
+  WIDTH_MAX,
+  WIDTH_MIN,
 } from './map-view-settings';
 
 const COLOUR_ROWS: { scope: ColorScope; label: string; worldLabel?: string; indent?: boolean; worldHidden?: boolean }[] = [
@@ -99,6 +103,7 @@ export default function MapSettingsPanel({ scope = 'location', settings, mode, i
     image.onReplace(file);
   };
   const patchNodes = (patch: Partial<MapViewSettings['nodes']>) => onChange({ ...settings, nodes: { ...settings.nodes, ...patch } });
+  const patchEdges = (patch: Partial<MapViewSettings['edges']>) => onChange({ ...settings, edges: { ...settings.edges, ...patch } });
 
   return (
     <div className="map-settings" role="dialog" aria-label="Map settings">
@@ -132,7 +137,19 @@ export default function MapSettingsPanel({ scope = 'location', settings, mode, i
 
       <Section title="Edges">
         <CheckRow label="Show exit names" checked={settings.labels} onChange={labels => onChange({ ...settings, labels })} />
-        <CheckRow label="Show edges" checked={settings.edges.visible} onChange={visible => onChange({ ...settings, edges: { visible } })} />
+        <CheckRow label="Show edges" checked={settings.edges.visible} onChange={visible => patchEdges({ visible })} />
+        <SliderRow
+          label="Arrow size" value={Math.round(settings.edges.arrow * 100)} min={ARROW_MIN * 100} max={ARROW_MAX * 100} step={5} suffix="%"
+          onChange={value => patchEdges({ arrow: value / 100 })}
+        />
+        <SliderRow
+          label="Exit width" value={settings.edges.widths.exit} min={WIDTH_MIN} max={WIDTH_MAX} step={0.5} suffix="px"
+          onChange={exit => patchEdges({ widths: { ...settings.edges.widths, exit } })}
+        />
+        <SliderRow
+          label="Sublocation width" value={settings.edges.widths.sublocation} min={WIDTH_MIN} max={WIDTH_MAX} step={0.5} suffix="px"
+          onChange={sublocation => patchEdges({ widths: { ...settings.edges.widths, sublocation } })}
+        />
       </Section>
 
       <Section title="Exit tags">
@@ -153,7 +170,7 @@ export default function MapSettingsPanel({ scope = 'location', settings, mode, i
           </select>
         </label>
         <SliderRow
-          label="Scale" value={Math.round(settings.nodes.size * 100)} min={50} max={200} step={5} suffix="%"
+          label="Scale" value={Math.round(settings.nodes.size * 100)} min={10} max={200} step={5} suffix="%"
           onChange={value => patchNodes({ size: value / 100 })}
         />
         {treeMode && <p className="ms-note">Show and opacity apply on the Map tab.</p>}

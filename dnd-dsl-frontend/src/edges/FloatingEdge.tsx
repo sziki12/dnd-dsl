@@ -1,28 +1,25 @@
 import { useContext, type CSSProperties } from 'react';
-import { EdgeLabelRenderer, getStraightPath, useInternalNode, useStore } from '@xyflow/react';
+import { EdgeLabelRenderer, getStraightPath, useInternalNode, useStore, type InternalNode } from '@xyflow/react';
 import { getEdgeParams } from './initialElements';
-import { labelPosition, scaledBox, type ParallelSlot } from './edge-geometry';
+import { ARROW_INSET, ARROW_SIZE, labelPosition, shortenEnd, type ParallelSlot } from './edge-geometry';
 import { MapViewContext } from '../pages/MapViewContext';
 import { effectiveNodeScale } from '../pages/map-view-settings';
-import { arrowMarkerId, resolveTagStyle, type ExitTag } from '../pages/exit-tags';
+import { resolveTagStyle, type ExitTag } from '../pages/exit-tags';
 
-/** Distance between the labels of edges that join the same pair of nodes, in map units at node scale 1. */
-const LABEL_SPACING = 18;
+// Size of a .map-edge-label (11px text, padding and border) in map units at node scale 1, plus a gap between neighbours.
+// shortcut: width is estimated per character, measure the rendered labels if long names still touch.
+const LABEL_CHAR_WIDTH = 6.5;
+const LABEL_PADDING = 14;
+const LABEL_HEIGHT = 18;
+const LABEL_GAP = 4;
 
 type EdgeData = { kind?: string; arrow?: boolean; slot?: ParallelSlot; tags?: ExitTag[] } | undefined;
 
 /** Dash pattern of a tag rule that asks for a dashed exit. */
 const DASH = '6 4';
 
-// ReactFlow measures a node's unscaled card, but the card is drawn at the node-size scale, so a line has to
-// meet the scaled box (about the node's top-centre anchor) to touch the visible border.
-function scaledGeometry(node: { measured: { width?: number; height?: number }; internals: { positionAbsolute: { x: number; y: number } } }, scale: number) {
-  const box = scaledBox(
-    { ...node.internals.positionAbsolute, width: node.measured.width ?? 0, height: node.measured.height ?? 0 },
-    scale,
-  );
-  return { measured: { width: box.width, height: box.height }, internals: { positionAbsolute: { x: box.x, y: box.y } } };
-}
+// Only called after the measured size is checked, which TypeScript cannot see through the nested optional fields.
+const measuredBox = (node: InternalNode) => ({ measured: { width: node.measured.width!, height: node.measured.height! }, internals: node.internals });
 
 function FloatingEdge({ id, source, target, label, data, style }: {
   id: string;
@@ -55,13 +52,16 @@ function FloatingEdge({ id, source, target, label, data, style }: {
   }
 
   const scale = effectiveNodeScale(settings.nodes, zoom);
-  const { sx, sy, tx, ty } = getEdgeParams(scaledGeometry(sourceNode, scale), scaledGeometry(targetNode, scale));
+  const { sx, sy, tx, ty } = getEdgeParams(measuredBox(sourceNode), measuredBox(targetNode));
 
   if (!isFinite(sx) || !isFinite(sy) || !isFinite(tx) || !isFinite(ty)) {
     return null;
   }
 
-  const [edgePath] = getStraightPath({ sourceX: sx, sourceY: sy, targetX: tx, targetY: ty });
+  // An arrowed line stops inside its arrowhead, so a wide line does not show past the arrow's narrow tip.
+  const arrowSize = ARROW_SIZE * settings.edges.arrow;
+  const end = data?.arrow ? shortenEnd({ x: sx, y: sy }, { x: tx, y: ty }, (ARROW_INSET * arrowSize) / 20) : { x: tx, y: ty };
+  const [edgePath] = getStraightPath({ sourceX: sx, sourceY: sy, targetX: end.x, targetY: end.y });
   // How the exit's tags make it look (colour, width, dash, opacity, a suffix after its name), see exit-tags.ts.
   const look = resolveTagStyle(settings.tagRules, data?.tags ?? []);
   const pathStyle: CSSProperties = {
@@ -73,8 +73,13 @@ function FloatingEdge({ id, source, target, label, data, style }: {
   };
   const name = typeof label === 'string' || typeof label === 'number' ? String(label) : '';
   const text = look.suffix ? `${name} ${look.suffix}`.trim() : name;
-  const slot = data?.slot ?? { index: 0, count: 1, flip: false };
-  const at = labelPosition({ x: sx, y: sy }, { x: tx, y: ty }, slot, LABEL_SPACING * scale);
+  const slot = data?.slot ?? { index: 0, count: 1, flip: false, chars: text.length };
+  // The group's longest name, or this label if a tag suffix makes it longer.
+  const chars = Math.max(slot.chars, text.length);
+  const at = labelPosition({ x: sx, y: sy }, { x: tx, y: ty }, slot, {
+    width: (chars * LABEL_CHAR_WIDTH + LABEL_PADDING + LABEL_GAP) * scale,
+    height: (LABEL_HEIGHT + LABEL_GAP) * scale,
+  });
 
   return (
     <>
@@ -82,9 +87,30 @@ function FloatingEdge({ id, source, target, label, data, style }: {
         id={id}
         className={`react-flow__edge-path map-edge${data?.kind ? ` map-edge-${data.kind}` : ''}`}
         d={edgePath}
-        markerEnd={data?.arrow ? `url(#${look.color ? arrowMarkerId(look.color.slice(1)) : 'map-arrow'})` : undefined}
         style={pathStyle}
       />
+      {/* Drawn in the label layer, not as an SVG marker, so it lies above every line, including the exit back. */}
+      {data?.arrow && (
+        <EdgeLabelRenderer>
+          <svg
+            className="map-edge-arrow"
+            width={arrowSize}
+            height={arrowSize}
+            viewBox="-10 -10 20 20"
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              transform: `translate(-50%, -50%) translate(${tx}px, ${ty}px) rotate(${Math.atan2(ty - sy, tx - sx)}rad)`,
+              ...(look.opacity !== undefined && { opacity: look.opacity }),
+            }}
+          >
+            <polyline
+              style={{ stroke: look.color ?? 'var(--map-color-exit, #cccccc)', fill: look.color ?? 'var(--map-color-exit, #cccccc)', strokeWidth: 1 }}
+              strokeLinecap="round" strokeLinejoin="round" points="-5,-4 0,0 -5,4 -5,-4"
+            />
+          </svg>
+        </EdgeLabelRenderer>
+      )}
       {text && (
         <EdgeLabelRenderer>
           <div

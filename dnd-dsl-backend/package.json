@@ -77,7 +77,15 @@
       "^(\\.{1,2}/.*)\\.js$": "$1"
     },
     "collectCoverageFrom": [
-      "**/*.(t|j)s"
+      "**/*.(t|j)s",
+      "!dnd-language/**",
+      "!main.ts",
+      "!**/*.module.ts"
+    ],
+    "coverageReporters": [
+      "text-summary",
+      "html",
+      "json"
     ],
     "coverageDirectory": "../coverage",
     "testEnvironment": "node"

@@ -3,7 +3,7 @@
 // Everything here ends up as CSS custom properties and classes on MapFlow's container (see
 // settingsToCssVars / settingsToClasses), so a change repaints the nodes and edges without
 // rebuilding the graph and losing positions. The only numeric exception is the node size, which
-// the edge component reads to find where a line meets a scaled node (effectiveNodeScale).
+// the edge component reads to scale and space its labels (effectiveNodeScale).
 
 import { sanitizeTagRules, type TagRule } from './exit-tags';
 
@@ -20,8 +20,12 @@ export const EDGE_KINDS: readonly EdgeKind[] = ['exit', 'sublocation'];
 
 export const OPACITY_MIN = 0;
 export const OPACITY_MAX = 1;
-export const SIZE_MIN = 0.5;
+export const SIZE_MIN = 0.1;
 export const SIZE_MAX = 2;
+export const ARROW_MIN = 0.1;
+export const ARROW_MAX = 3;
+export const WIDTH_MIN = 0.5;
+export const WIDTH_MAX = 8;
 /** How much of a node's own colour its fill gets (the rest is the panel background). */
 export const FILL_STRENGTH = 28;
 
@@ -39,7 +43,13 @@ export interface MapViewSettings {
     /** 1 is the normal card size. */
     size: number;
   };
-  edges: { visible: boolean };
+  edges: {
+    visible: boolean;
+    /** Size of the exit arrowheads, 1 is the normal size. */
+    arrow: number;
+    /** Line width of each edge kind in map units; a tag rule's width still wins for its exits. */
+    widths: Record<EdgeKind, number>;
+  };
   /** Only the scopes the user has set; the rest fall back to the theme. */
   colors: Partial<Record<ColorScope, string>>;
   /** How exits with certain tags look, in order; later rules win. */
@@ -63,7 +73,7 @@ export function defaultSettings(): MapViewSettings {
     version: 1,
     labels: true,
     nodes: { visible: true, opacity: 1, sizeMode: 'map', size: 1 },
-    edges: { visible: true },
+    edges: { visible: true, arrow: 1, widths: { exit: 1, sublocation: 1 } },
     colors: {},
     tagRules: [],
     expanded: [],
@@ -90,6 +100,7 @@ export function sanitizeSettings(raw: unknown): MapViewSettings {
   const r = asRecord(raw);
   const nodes = asRecord(r.nodes);
   const edges = asRecord(r.edges);
+  const widths = asRecord(edges.widths);
   const colors = asRecord(r.colors);
 
   const cleanColors: Partial<Record<ColorScope, string>> = {};
@@ -107,7 +118,14 @@ export function sanitizeSettings(raw: unknown): MapViewSettings {
       sizeMode: nodes.sizeMode === 'screen' ? 'screen' : 'map',
       size: clamp(finite(nodes.size, base.nodes.size), SIZE_MIN, SIZE_MAX),
     },
-    edges: { visible: bool(edges.visible, base.edges.visible) },
+    edges: {
+      visible: bool(edges.visible, base.edges.visible),
+      arrow: clamp(finite(edges.arrow, base.edges.arrow), ARROW_MIN, ARROW_MAX),
+      widths: {
+        exit: clamp(finite(widths.exit, base.edges.widths.exit), WIDTH_MIN, WIDTH_MAX),
+        sublocation: clamp(finite(widths.sublocation, base.edges.widths.sublocation), WIDTH_MIN, WIDTH_MAX),
+      },
+    },
     colors: cleanColors,
     tagRules: sanitizeTagRules(r.tagRules),
     expanded: sanitizeExpanded(r.expanded),
@@ -176,6 +194,7 @@ export function settingsToCssVars(settings: MapViewSettings, mode: ViewMode): Re
     if (isNodeKind(kind)) vars[`--map-fill-${kind}`] = `color-mix(in srgb, ${color} ${FILL_STRENGTH}%, var(--bg-panel))`;
   }
   vars['--map-node-opacity'] = String(mode === 'map' ? settings.nodes.opacity : 1);
+  for (const kind of EDGE_KINDS) vars[`--map-width-${kind}`] = String(settings.edges.widths[kind]);
   return vars;
 }
 

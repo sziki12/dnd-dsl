@@ -15,7 +15,6 @@ import { layoutAsTree } from './tree-layout';
 import { MapGroupContext, MapViewContext } from './MapViewContext';
 import { effectiveNodeScale, settingsToClasses, settingsToCssVars, type MapViewSettings } from './map-view-settings';
 import type { MapImage } from './useMapImage';
-import { arrowMarkerId, markerColors } from './exit-tags';
 import type { MapGraph } from './map-graph';
 import { sanitizeLayout } from './map-flow-support';
 import { placeNodes, type NormPos } from './auto-layout';
@@ -302,23 +301,6 @@ const MapFlow = ({ scopeKey, legacyScopeKey, graph, mode, treeRoot, settings, se
         ...settingsToCssVars(settings, mode),
       } as React.CSSProperties}
     >
-      {/* The arrowheads exit edges point with: one that follows the exit colour setting, and one per colour a tag rule
-          uses. userSpaceOnUse keeps the size the same whatever width a tag rule gives the line. */}
-      <svg width={0} height={0} style={{ position: 'absolute' }} aria-hidden="true">
-        <defs>
-          {[{ id: 'map-arrow', color: 'var(--map-color-exit, #cccccc)' }, ...markerColors(settings.tagRules).map(hex => ({ id: arrowMarkerId(hex), color: `#${hex}` }))].map(({ id, color }) => (
-            <marker
-              key={id} id={id} className="react-flow__arrowhead" markerWidth="50" markerHeight="50" viewBox="-10 -10 20 20"
-              markerUnits="userSpaceOnUse" orient="auto-start-reverse" refX="0" refY="0"
-            >
-              <polyline
-                style={{ stroke: color, fill: color, strokeWidth: 1 }}
-                strokeLinecap="round" strokeLinejoin="round" points="-5,-4 0,0 -5,4 -5,-4"
-              />
-            </marker>
-          ))}
-        </defs>
-      </svg>
       {measured &&
       (
         <MapViewContext.Provider value={settings}>

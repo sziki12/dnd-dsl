@@ -185,9 +185,3 @@ export function sanitizeTagRules(raw: unknown): TagRule[] {
   return rules;
 }
 
-/** The distinct colours the rules use, as lower-case hex without "#", for the arrowhead definitions. */
-export function markerColors(rules: ReadonlyArray<TagRule>): string[] {
-  return [...new Set(rules.flatMap(r => (r.style.color ? [r.style.color.slice(1).toLowerCase()] : [])))];
-}
-
-export const arrowMarkerId = (hex: string) => `map-arrow-${hex}`;
