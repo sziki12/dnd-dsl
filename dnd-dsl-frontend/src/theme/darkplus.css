@@ -396,7 +396,13 @@
   background: color-mix(in srgb, var(--bg-panel) 88%, transparent);
   border: 1px solid var(--bd-soft);
   border-radius: 3px;
-  pointer-events: none;
+  pointer-events: auto;
+}
+
+/* A label that still overlaps another comes to the front under the pointer. */
+.map-edge-label:hover {
+  z-index: 1;
+  border-color: var(--fg-secondary);
 }
 
 /* The inline styles ReactFlow puts on a node (visibility, pointer-events) need !important to be overridden. */
