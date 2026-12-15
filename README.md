@@ -106,7 +106,11 @@ On first run the app asks for a **source folder** (any folder outside the repo).
 ## Tests
 
 ```sh
-cd dnd-dsl/packages/language && npx vitest run     # language, evaluators, completion, state
-cd dnd-dsl-frontend && npm test                    # pure logic: map coordinates, layout, graph, edge geometry
-cd dnd-dsl-backend && npm test                     # Jest, non-parser services
+# Run each line from the repository root.
+(cd dnd-dsl/packages/language && npx vitest run)        # language, validator, scoping, completion, evaluator, clock
+(cd dnd-dsl && node copy-files.cjs && cd packages/language && npx vitest run --config vitest.interpreter.config.ts)  # real interpreter + command service
+(cd dnd-dsl-backend && npm test)                         # Jest, services that do not load the parser
+(cd dnd-dsl-frontend && npm test)                        # pure logic: map coordinates, layout, graph, edges, location identity
 ```
+To measure test coverage, run `npm run test:cov` in each folder above, or `npm run test:interp:cov` in
+`dnd-dsl/packages/language` for the interpreter.
