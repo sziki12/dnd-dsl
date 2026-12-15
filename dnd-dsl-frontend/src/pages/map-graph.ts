@@ -31,7 +31,6 @@ const containsEdge = (from: string, to: string): Edge => ({
   target: to,
   type: 'floating',
   data: { kind: 'sublocation' },
-  style: { strokeWidth: 1 },
 });
 
 const exitEdge = (from: string, to: string, exit: SerializedLocation['exits'][number]): Edge => ({
@@ -41,7 +40,6 @@ const exitEdge = (from: string, to: string, exit: SerializedLocation['exits'][nu
   label: exit.name,
   type: 'floating',
   data: { identifiers: exit.identifiers, tags: exitTags(exit.identifiers), kind: 'exit', arrow: true },
-  style: { strokeWidth: 1 },
 });
 
 type Exit = SerializedLocation['exits'][number];
@@ -194,7 +192,6 @@ export function buildWorldGraph(
         label: `${exits.length} exits`,
         type: 'floating',
         data: { identifiers: [], tags: [], kind: 'exit', arrow: true, bundled: exits.length },
-        style: { strokeWidth: 1 },
       });
     }
   }

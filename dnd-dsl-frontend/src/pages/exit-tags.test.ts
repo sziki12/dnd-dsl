@@ -6,12 +6,10 @@ import {
   SUFFIX_MAX,
   WIDTH_MAX,
   WIDTH_MIN,
-  arrowMarkerId,
   collectExitTags,
   constantValue,
   exitTags,
   findRule,
-  markerColors,
   removeTagRule,
   resolveTagStyle,
   ruleMatches,
@@ -231,18 +229,5 @@ describe('sanitizeTagRules', () => {
   test('keeps at most MAX_RULES', () => {
     const many = Array.from({ length: MAX_RULES + 10 }, (_, i) => ({ tag: `T${i}`, style: { dash: true } }));
     expect(sanitizeTagRules(many)).toHaveLength(MAX_RULES);
-  });
-});
-
-describe('markerColors', () => {
-  test('distinct lower-case colours without the hash', () => {
-    const rules: TagRule[] = [
-      { tag: 'A', style: { color: '#AABBCC' } },
-      { tag: 'B', style: { color: '#aabbcc' } },
-      { tag: 'C', style: { color: '#112233' } },
-      { tag: 'D', style: { dash: true } },
-    ];
-    expect(markerColors(rules)).toEqual(['aabbcc', '112233']);
-    expect(arrowMarkerId('aabbcc')).toBe('map-arrow-aabbcc');
   });
 });
